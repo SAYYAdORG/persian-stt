@@ -1,0 +1,30 @@
+# پایتون
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+
+# خروجی‌ها و لاگ‌های محلی
+outputs/
+*.log
+app.log
+
+# فایل‌های موقت صوتی
+*.wav
+*.tmp
+
+# مدل‌های دانلودشده (در صورت کپی در پروژه)
+models/
+*.bin
+*.onnx
+
+# ویندوز / ادیتور
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
+
+# اسرار؛ هرگز کامیت نشوند
+.env
+*.key
