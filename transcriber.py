@@ -1,0 +1,265 @@
+# -*- coding: utf-8 -*-
+"""تبدیل فایل صوتی (هر فرمتی) به متن فارسی با faster-whisper + پس‌پردازش فارسی."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Optional
+
+from postprocess import PostProcessor
+
+# مدل‌های Whisper عمومی‌اند و به توکن نیاز ندارند. اگر توکن قدیمی/منقضی Hugging Face
+# روی سیستم باشد (خطای 401)، نباید به‌طور خودکار فرستاده شود.
+# اگر خودتان توکن لازم دارید، HF_TOKEN را صریحاً تنظیم کنید.
+if not os.environ.get("HF_TOKEN"):
+    os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
+
+OUTPUT_DIR = Path(__file__).parent / "outputs"
+
+# راهنمای سبک نگارش برای مدل (نشانه‌گذاری درست و خط فارسی)
+BASE_PROMPT = "متنی فارسی با نشانه‌گذاری درست، شامل ویرگول، نقطه و علامت پرسش؟"
+
+ProgressCb = Optional[Callable[[float, str], None]]
+
+
+# ------------------------------------------------------------------ ffmpeg
+def _ffmpeg() -> str:
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception as e:  # pragma: no cover
+        raise RuntimeError(
+            "ffmpeg پیدا نشد. آن را نصب کنید (یا `pip install imageio-ffmpeg`)."
+        ) from e
+
+
+def to_wav(src: str | Path, enhance: bool = True) -> str:
+    """هر فرمت صوتی/تصویری را به WAV تک‌کاناله ۱۶kHz تبدیل می‌کند."""
+    fd, out = tempfile.mkstemp(suffix=".wav")
+    os.close(fd)
+    cmd = [_ffmpeg(), "-nostdin", "-y", "-v", "error", "-i", str(src), "-vn", "-ac", "1", "-ar", "16000"]
+    if enhance:
+        cmd += ["-af", "highpass=f=80,dynaudnorm=f=150:g=21:p=0.95:m=15:s=5"]  # انتهای جمله‌های کم‌صدا را بلند می‌کند
+    cmd += ["-c:a", "pcm_s16le", out]
+    r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    if r.returncode != 0:
+        os.remove(out)
+        raise RuntimeError(f"خواندن فایل ممکن نشد: {r.stderr.strip()[:300]}")
+    return out
+
+
+def _load_wav(path: str):
+    """WAV ۱۶kHz تک‌کاناله را مستقیم به آرایهٔ float32 می‌خواند (بدون نیاز به PyAV)."""
+    import wave
+    import numpy as np
+    with wave.open(path, "rb") as w:
+        raw = w.readframes(w.getnframes())
+    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+# ------------------------------------------------------------------ مدل
+_MODELS: dict = {}
+
+
+def _pick_device(device: str, compute: str) -> tuple[str, str]:
+    try:
+        import ctranslate2
+        has_cuda = ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        has_cuda = False
+    if device == "auto":
+        device = "cuda" if has_cuda else "cpu"
+    if compute == "auto":
+        compute = "float16" if device == "cuda" else "int8"
+    return device, compute
+
+
+_REPOS = {
+    "large-v3": "Systran/faster-whisper-large-v3",
+    "large-v2": "Systran/faster-whisper-large-v2",
+    "medium": "Systran/faster-whisper-medium",
+    "small": "Systran/faster-whisper-small",
+    "large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+}
+
+
+def _resolve_model(name: str) -> str:
+    """دانلود مدل بدون هیچ توکنی (token=False) تا توکن منقضی روی سیستم خطای 401 ندهد."""
+    if os.path.isdir(name):
+        return name
+    repo = _REPOS.get(name, name)
+    if "/" not in repo:
+        return name
+    try:
+        from huggingface_hub import snapshot_download
+        return snapshot_download(repo, token=False)
+    except Exception as e:  # اگر مشکل از چیز دیگری بود، روش پیش‌فرض را امتحان می‌کنیم
+        print(f"[هشدار] دانلود بدون توکن ناموفق بود: {e}")
+        return name
+
+
+def get_model(name: str, device: str = "auto", compute: str = "auto"):
+    device, compute = _pick_device(device, compute)
+    key = (name, device, compute)
+    if key not in _MODELS:
+        from faster_whisper import WhisperModel
+        name = _resolve_model(name)
+        try:
+            _MODELS[key] = WhisperModel(name, device=device, compute_type=compute)
+        except Exception:
+            if device == "cpu":
+                raise
+            _MODELS[key] = WhisperModel(name, device="cpu", compute_type="int8")
+    return _MODELS[key]
+
+
+# ------------------------------------------------------------------ نتیجه
+def _ts(sec: float, srt: bool = False) -> str:
+    ms = int(round(sec * 1000))
+    h, ms = divmod(ms, 3_600_000)
+    m, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}" if srt else f"{h:02d}:{m:02d}:{s:02d}"
+
+
+@dataclass
+class Segment:
+    start: float
+    end: float
+    text: str   # نهایی (با نشانه‌گذاری و اصلاح ضرب‌المثل)
+    clean: str  # پاک‌سازی‌شده، بدون نقطهٔ پایانی اجباری
+
+
+@dataclass
+class Result:
+    text: str
+    segments: list[Segment] = field(default_factory=list)
+    duration: float = 0.0
+    elapsed: float = 0.0
+
+    def timestamped(self) -> str:
+        return "\n".join(f"[{_ts(s.start)}] {s.text}" for s in self.segments)
+
+    def srt(self) -> str:
+        return "\n".join(
+            f"{i}\n{_ts(s.start, True)} --> {_ts(s.end, True)}\n{s.text}\n"
+            for i, s in enumerate(self.segments, 1)
+        )
+
+    def render(self, timestamps: bool = False) -> str:
+        return self.timestamped() if timestamps else self.text
+
+
+# ------------------------------------------------------------------ رونویس‌کننده
+class Transcriber:
+    def __init__(
+        self,
+        model: str = "large-v3",
+        device: str = "auto",
+        compute: str = "auto",
+        mode: str = "spoken",
+        digits: str = "keep",
+        enhance: bool = True,
+        beam_size: int = 5,
+    ):
+        self.model_name, self.device, self.compute = model, device, compute
+        self.enhance, self.beam_size = enhance, beam_size
+        self.pp = PostProcessor(mode=mode, digits=digits)
+
+    def transcribe(self, path: str | Path, progress: ProgressCb = None, hotwords: str = "") -> Result:
+        t0 = time.time()
+        if progress:
+            progress(0.0, "آماده‌سازی فایل صوتی…")
+        wav = to_wav(path, self.enhance)
+        try:
+            if progress:
+                progress(0.02, "بارگذاری مدل (بار اول زمان‌بر است)…")
+            model = get_model(self.model_name, self.device, self.compute)
+            kwargs = dict(
+                language="fa",
+                task="transcribe",
+                beam_size=self.beam_size,
+                best_of=5,
+                patience=1.2,
+                temperature=[0.0, 0.2, 0.4],
+                vad_filter=True,
+                vad_parameters=dict(threshold=0.3, min_silence_duration_ms=700, speech_pad_ms=500, min_speech_duration_ms=100),
+                condition_on_previous_text=False,   # جلوگیری از تکرار و توهم مدل
+                initial_prompt=BASE_PROMPT,
+                compression_ratio_threshold=2.4,
+                log_prob_threshold=-1.0,
+                no_speech_threshold=0.5,
+                repetition_penalty=1.05,
+            )
+            if hotwords.strip():
+                kwargs["hotwords"] = hotwords.strip()
+            audio = _load_wav(wav)
+            import numpy as np
+            audio = np.concatenate([audio, np.zeros(16000, dtype=np.float32)])  # ۱ ثانیه سکوت انتهایی تا آخر جمله بریده نشود
+            seg_iter, info = model.transcribe(audio, **kwargs)
+            duration = float(info.duration or 0.0)
+
+            segs: list[Segment] = []
+            for s in seg_iter:
+                if progress and duration:
+                    progress(0.05 + 0.9 * min(s.end / duration, 1.0), "در حال تبدیل گفتار به متن…")
+                if s.no_speech_prob > 0.7 and s.avg_logprob < -1.0:
+                    continue
+                clean = self.pp.clean_segment(s.text)
+                if not clean:
+                    continue
+                if len(segs) >= 2 and segs[-1].clean == clean and segs[-2].clean == clean:
+                    continue  # حلقهٔ تکرار
+                segs.append(Segment(s.start, s.end, self.pp.finalize(clean), clean))
+        finally:
+            if os.path.exists(wav):
+                os.remove(wav)
+
+        text = "\n\n".join(self.pp.finalize(" ".join(p)) for p in _paragraphs(segs))
+        if progress:
+            progress(1.0, "تمام شد")
+        return Result(text=text, segments=segs, duration=duration, elapsed=time.time() - t0)
+
+
+def _paragraphs(segs: list[Segment], gap: float = 2.0, max_chars: int = 450) -> list[list[str]]:
+    paras: list[list[str]] = []
+    cur: list[str] = []
+    last_end = 0.0
+    for s in segs:
+        if cur and (s.start - last_end > gap or sum(len(x) for x in cur) > max_chars):
+            paras.append(cur)
+            cur = []
+        cur.append(s.clean)
+        last_end = s.end
+    if cur:
+        paras.append(cur)
+    return paras
+
+
+# ------------------------------------------------------------------ خروجی
+def write_outputs(
+    result: Result,
+    stem: str,
+    out_dir: str | Path = OUTPUT_DIR,
+    timestamps: bool = False,
+    srt: bool = False,
+) -> list[str]:
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    files = []
+    txt = out_dir / f"{stem}.txt"
+    txt.write_text(result.render(timestamps) + "\n", encoding="utf-8-sig")
+    files.append(str(txt))
+    if srt:
+        p = out_dir / f"{stem}.srt"
+        p.write_text(result.srt(), encoding="utf-8-sig")
+        files.append(str(p))
+    return files
