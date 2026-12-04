@@ -1,0 +1,4 @@
+faster-whisper>=1.1.0
+gradio>=4.44,<6
+rapidfuzz>=3.6
+imageio-ffmpeg>=0.4.9
