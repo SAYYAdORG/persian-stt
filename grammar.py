@@ -107,12 +107,12 @@ def _chunks(text: str, limit: int = 3500) -> list[str]:
     return parts
 
 
-def _call_claude(chunk: str, key: str, model: str, tone: str) -> str:
+def _request(system: str, user: str, key: str, model: str, max_tokens: int = 4096) -> str:
     body = json.dumps({
         "model": model,
-        "max_tokens": 4096,
-        "system": SYSTEM.format(tone=TONES.get(tone, TONES["keep"])),
-        "messages": [{"role": "user", "content": chunk}],
+        "max_tokens": max_tokens,
+        "system": system,
+        "messages": [{"role": "user", "content": user}],
     }).encode("utf-8")
     req = urllib.request.Request(API_URL, data=body, method="POST", headers={
         "content-type": "application/json",
@@ -128,6 +128,38 @@ def _call_claude(chunk: str, key: str, model: str, tone: str) -> str:
     except urllib.error.URLError as e:
         raise RuntimeError(f"اتصال به اینترنت/API ممکن نشد: {e.reason}") from None
     return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text").strip()
+
+
+def _call_claude(chunk: str, key: str, model: str, tone: str) -> str:
+    return _request(SYSTEM.format(tone=TONES.get(tone, TONES["keep"])), chunk, key, model)
+
+
+CAND_SYSTEM = """تو متخصص زبان فارسی هستی. ورودی فهرستی از کلمه‌های مشکوک در خروجی خودکار تبدیل گفتار به متن است (محاوره‌ای).
+هر مورد: id، کلمهٔ مشکوک و جمله‌ای که در آن آمده. برای هر کدام حداکثر ۴ کلمه یا عبارت جایگزین معنادار بده که با توجه به جمله محتمل‌تر است (اشتباه شنیدن معمولاً یک یا دو حرف است؛ ممکن است دو کلمه به هم چسبیده باشند).
+فقط یک JSON معتبر برگردان به شکل {"0": ["گزینه۱", "گزینه۲"], "1": [...]}؛ بدون توضیح و بدون مارک‌داون."""
+
+
+def llm_candidates(items: list[dict], api_key: str | None = None, model: str | None = None) -> dict[int, list[str]]:
+    """items: [{"word":..., "context":...}] → {اندیس: [گزینه‌ها]}"""
+    key = (api_key or os.environ.get("ANTHROPIC_API_KEY", "")).strip()
+    if not key:
+        raise RuntimeError("کلید API وارد نشده است (ANTHROPIC_API_KEY).")
+    model = (model or os.environ.get("CLAUDE_MODEL") or DEFAULT_MODEL).strip()
+    payload = json.dumps([{"id": i, "word": it["word"], "context": it["context"]} for i, it in enumerate(items)],
+                         ensure_ascii=False)
+    raw = _request(CAND_SYSTEM, payload, key, model, 2048)
+    raw = re.sub(r"^```(?:json)?|```$", "", raw.strip(), flags=re.M).strip()
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        raise RuntimeError("پاسخ Claude قابل خواندن نبود (JSON نامعتبر).") from None
+    out: dict[int, list[str]] = {}
+    for k, v in data.items():
+        try:
+            out[int(k)] = [str(x).strip() for x in v if str(x).strip()][:4]
+        except (ValueError, TypeError):
+            continue
+    return out
 
 
 def llm_fix(text: str, api_key: str | None = None, model: str | None = None, tone: str = "keep") -> str:

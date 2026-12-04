@@ -12,4 +12,4 @@ jobs:
         with:
           python-version: "3.12"
       - name: Syntax check
-        run: python -m py_compile app.py cli.py transcriber.py postprocess.py grammar.py
+        run: python -m py_compile app.py cli.py transcriber.py postprocess.py grammar.py review.py benchmark.py tools/eval_pairs.py tools/build_wordlist.py

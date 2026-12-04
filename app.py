@@ -25,9 +25,11 @@ if not os.environ.get("HF_TOKEN"):
 
 import gradio as gr
 
-from grammar import diff_html, fix_text
+from grammar import diff_html, fix_text, llm_candidates
+from review import (Vocab, add_pause_punct, ai_prompt, build_review, highlight_html,
+                    replace_nth, table_rows)
 
-from transcriber import OUTPUT_DIR, Transcriber, write_outputs
+from transcriber import OUTPUT_DIR, Transcriber, make_clip, write_outputs
 
 CSS = """
 @import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
@@ -45,7 +47,7 @@ footer { display: none !important; }
 MODELS = ["large-v3", "large-v3-turbo", "large-v2", "medium", "small"]
 
 
-def process(files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords,
+def process(files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords, pause_punct,
             progress=gr.Progress()):
     if not files:
         raise gr.Error("لطفاً حداقل یک فایل صوتی انتخاب کنید.")
@@ -56,6 +58,7 @@ def process(files, model, device, mode, digits, timestamps, want_srt, enhance, h
         digits="fa" if digits else "keep", enhance=enhance,
     )
     texts, out_files, lines = [], [], []
+    last = None
     t0 = time.time()
     for i, p in enumerate(paths):
         def cb(frac, desc, i=i, p=p):
@@ -65,13 +68,92 @@ def process(files, model, device, mode, digits, timestamps, want_srt, enhance, h
         except Exception as e:  # نمایش خطا برای همان فایل و ادامه
             lines.append(f"❌ {p.name}: {e}")
             continue
+        if pause_punct and not timestamps:
+            res.text = add_pause_punct(res.text, res.all_words())
+        last = res
         stem = f"{p.stem}_{int(time.time())}"
         out_files += write_outputs(res, stem, OUTPUT_DIR, timestamps, want_srt)
         body = res.render(timestamps)
         texts.append(body if n == 1 else f"━━ {p.name} ━━\n{body}")
         lines.append(f"✅ {p.name} — مدت صدا {res.duration:.0f}s، زمان پردازش {res.elapsed:.0f}s")
     status = "\n".join(lines) + f"\n\nمجموع زمان: {time.time() - t0:.0f} ثانیه"
-    return "\n\n".join(texts), out_files, status
+    state = None
+    if n == 1 and last is not None:
+        state = {"words": last.all_words(), "source": last.source, "glossary": hotwords or ""}
+    elif n > 1:
+        status += "\nℹ️ بازبینی کلمات مشکوک فقط برای پردازش تک‌فایل فعال است."
+    return "\n\n".join(texts), out_files, status, state, []
+
+
+def _review_outputs(text, state, thr, resolved, glossary=None):
+    if not state or not state.get("words"):
+        return "<div dir='rtl' style='opacity:.7'>برای بازبینی ابتدا یک فایل را پردازش کنید.</div>", [], [], "—"
+    vocab = Vocab(state.get("glossary", ""))
+    fl = build_review(text, state["words"], vocab, thr, set(resolved or []))
+    note = f"{len(fl)} کلمهٔ مشکوک" + ("" if vocab.has_dict else " (فرهنگ لغت data/words.txt نیست؛ فقط اطمینان مدل سنجیده شد)")
+    return highlight_html(text, fl), table_rows(fl), fl, note
+
+
+def review_run(text, state, thr, resolved):
+    html_, rows, fl, note = _review_outputs(text, state, thr, resolved)
+    return html_, rows, fl, note
+
+
+def review_select(evt: gr.SelectData, fl, state):
+    idx = evt.index[0] if isinstance(evt.index, (list, tuple)) else evt.index
+    if not fl or idx >= len(fl):
+        return None, gr.update(choices=[], value=None), None
+    f = fl[idx]
+    clip = None
+    if f.get("start") is not None and state and state.get("source"):
+        try:
+            clip = make_clip(state["source"], f["start"], f["end"])
+        except Exception as e:
+            raise gr.Error(str(e))
+    cands = f["cands"] or []
+    return clip, gr.update(choices=cands, value=(cands[0] if cands else None)), idx
+
+
+def review_apply(text, fl, idx, new, state, thr, resolved):
+    if idx is None or not fl or idx >= len(fl):
+        raise gr.Error("اول یک کلمه را از جدول انتخاب کنید.")
+    f = fl[idx]
+    new = (new or "").strip()
+    if not new:
+        raise gr.Error("جایگزین را وارد یا انتخاب کنید.")
+    text = replace_nth(text, f["word"], f["occ"], new)
+    resolved = list(resolved or [])
+    if f.get("start") is not None:
+        resolved.append(round(f["start"], 2))
+    html_, rows, fl2, note = _review_outputs(text, state, thr, resolved)
+    return text, html_, rows, fl2, None, resolved, note
+
+
+def review_ignore(text, fl, idx, state, thr, resolved):
+    if idx is None or not fl or idx >= len(fl):
+        raise gr.Error("اول یک کلمه را از جدول انتخاب کنید.")
+    resolved = list(resolved or [])
+    if fl[idx].get("start") is not None:
+        resolved.append(round(fl[idx]["start"], 2))
+    html_, rows, fl2, note = _review_outputs(text, state, thr, resolved)
+    return html_, rows, fl2, None, resolved, note
+
+
+def review_llm(text, fl, api_key):
+    if not fl:
+        raise gr.Error("کلمهٔ مشکوکی برای پیشنهاد وجود ندارد.")
+    try:
+        got = llm_candidates(fl[:60], api_key)
+    except Exception as e:
+        raise gr.Error(str(e))
+    for i, c in got.items():
+        if i < len(fl):
+            fl[i]["cands"] = list(dict.fromkeys(c + fl[i]["cands"]))[:6]
+    return table_rows(fl), fl, "✅ گزینه‌های Claude اضافه شد."
+
+
+def review_prompt(text, fl, state):
+    return ai_prompt(text, fl or [], (state or {}).get("glossary", ""))
 
 
 def build() -> gr.Blocks:
@@ -96,6 +178,7 @@ def build() -> gr.Blocks:
                     timestamps = gr.Checkbox(False, label="زمان‌بندی در ابتدای هر خط")
                     want_srt = gr.Checkbox(False, label="ساخت فایل زیرنویس (SRT)")
                     enhance = gr.Checkbox(True, label="بهبود صدا (حذف صدای پایین و یکنواخت‌سازی بلندی)")
+                    pause_punct = gr.Checkbox(True, label="گذاشتن ویرگول و نقطه از روی مکث‌های گفتار")
                     hotwords = gr.Textbox(label="واژه‌های ویژه (نام افراد، اصطلاحات تخصصی — با ویرگول جدا کنید)",
                                           placeholder="مثلاً: دکتر رضایی، کوبرنتیز، پروتئین")
                 go = gr.Button("شروع تبدیل", variant="primary", elem_id="go")
@@ -104,6 +187,29 @@ def build() -> gr.Blocks:
                                  show_copy_button=True, elem_id="out")
                 dl = gr.File(label="دانلود فایل‌ها", file_count="multiple")
                 status = gr.Textbox(label="وضعیت", lines=3, interactive=False, rtl=True)
+                state = gr.State(None)
+                flagged = gr.State([])
+                sel = gr.State(None)
+                resolved = gr.State([])
+                with gr.Accordion("🔍 بازبینی کلمات مشکوک", open=True):
+                    thr = gr.Slider(0.2, 0.9, value=0.5, step=0.05,
+                                    label="حساسیت (بالاتر = کلمات بیشتری مشکوک شمرده می‌شود)")
+                    rev_btn = gr.Button("یافتن کلمات مشکوک")
+                    rev_note = gr.Markdown()
+                    rev_html = gr.HTML()
+                    table = gr.Dataframe(
+                        headers=["#", "زمان", "کلمه", "اطمینان", "نوع", "گزینه‌ها"],
+                        datatype=["number", "str", "str", "str", "str", "str"],
+                        interactive=False, wrap=True, label="روی هر ردیف کلیک کنید تا صدای همان قسمت پخش شود")
+                    clip = gr.Audio(label="تکهٔ صدا", type="filepath", interactive=False, autoplay=True)
+                    cand = gr.Dropdown(label="جایگزین (انتخاب کنید یا بنویسید)", choices=[], allow_custom_value=True)
+                    with gr.Row():
+                        apply_btn = gr.Button("اعمال روی متن", variant="primary")
+                        ignore_btn = gr.Button("درست است، نادیده بگیر")
+                        llm_btn = gr.Button("گزینه‌های بیشتر با Claude")
+                    ai_btn = gr.Button("📋 ساخت پرامپت برای ChatGPT / Claude / Gemini")
+                    ai_box = gr.Textbox(label="این متن را در هر چتی بچسبانید", lines=8, interactive=False,
+                                        rtl=True, show_copy_button=True)
                 with gr.Accordion("✍️ اصلاح املا و دستور زبان", open=False):
                     engine = gr.Radio(
                         [("قواعد آفلاین (رایگان، سریع)", "rules"),
@@ -118,8 +224,17 @@ def build() -> gr.Blocks:
                                        show_copy_button=True)
                     diff = gr.HTML(label="تغییرات")
                     fix_msg = gr.Markdown()
-        go.click(process, [files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords],
-                 [out, dl, status])
+        go.click(process, [files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords, pause_punct],
+                 [out, dl, status, state, resolved]).then(
+            review_run, [out, state, thr, resolved], [rev_html, table, flagged, rev_note])
+        rev_btn.click(review_run, [out, state, thr, resolved], [rev_html, table, flagged, rev_note])
+        table.select(review_select, [flagged, state], [clip, cand, sel])
+        apply_btn.click(review_apply, [out, flagged, sel, cand, state, thr, resolved],
+                        [out, rev_html, table, flagged, sel, resolved, rev_note])
+        ignore_btn.click(review_ignore, [out, flagged, sel, state, thr, resolved],
+                         [rev_html, table, flagged, sel, resolved, rev_note])
+        llm_btn.click(review_llm, [out, flagged, api_key], [table, flagged, rev_note])
+        ai_btn.click(review_prompt, [out, flagged, state], [ai_box])
         fix_btn.click(fix_ui, [out, engine, api_key, tone], [fixed, diff, fix_msg])
     return demo
 

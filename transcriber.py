@@ -56,6 +56,20 @@ def to_wav(src: str | Path, enhance: bool = True) -> str:
     return out
 
 
+def make_clip(src: str, start: float, end: float, pad: float = 1.5) -> str:
+    """تکه‌ای از صدا (با کمی حاشیه) برای گوش دادن به کلمهٔ مشکوک؛ مسیر فایل WAV موقت را برمی‌گرداند."""
+    fd, out = tempfile.mkstemp(suffix=".wav")
+    os.close(fd)
+    ss = max(0.0, start - pad)
+    cmd = [_ffmpeg(), "-nostdin", "-y", "-v", "error", "-ss", f"{ss:.2f}", "-t", f"{(end - ss) + pad:.2f}",
+           "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", out]
+    r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    if r.returncode != 0:
+        os.remove(out)
+        raise RuntimeError(f"ساخت تکهٔ صوتی ممکن نشد: {r.stderr.strip()[:200]}")
+    return out
+
+
 def _load_wav(path: str):
     """WAV ۱۶kHz تک‌کاناله را مستقیم به آرایهٔ float32 می‌خواند (بدون نیاز به PyAV)."""
     import wave
@@ -136,6 +150,7 @@ class Segment:
     end: float
     text: str   # نهایی (با نشانه‌گذاری و اصلاح ضرب‌المثل)
     clean: str  # پاک‌سازی‌شده، بدون نقطهٔ پایانی اجباری
+    words: list = field(default_factory=list)  # (کلمه، شروع، پایان، احتمال) از Whisper
 
 
 @dataclass
@@ -144,6 +159,10 @@ class Result:
     segments: list[Segment] = field(default_factory=list)
     duration: float = 0.0
     elapsed: float = 0.0
+    source: str = ""   # مسیر فایل اصلی (برای پخش تکه‌های مشکوک)
+
+    def all_words(self) -> list:
+        return [w for s in self.segments for w in s.words]
 
     def timestamped(self) -> str:
         return "\n".join(f"[{_ts(s.start)}] {s.text}" for s in self.segments)
@@ -169,9 +188,10 @@ class Transcriber:
         digits: str = "keep",
         enhance: bool = True,
         beam_size: int = 5,
+        use_prompt: bool = True,
     ):
         self.model_name, self.device, self.compute = model, device, compute
-        self.enhance, self.beam_size = enhance, beam_size
+        self.enhance, self.beam_size, self.use_prompt = enhance, beam_size, use_prompt
         self.pp = PostProcessor(mode=mode, digits=digits)
 
     def transcribe(self, path: str | Path, progress: ProgressCb = None, hotwords: str = "") -> Result:
@@ -193,7 +213,8 @@ class Transcriber:
                 vad_filter=True,
                 vad_parameters=dict(threshold=0.3, min_silence_duration_ms=700, speech_pad_ms=500, min_speech_duration_ms=100),
                 condition_on_previous_text=False,   # جلوگیری از تکرار و توهم مدل
-                initial_prompt=BASE_PROMPT,
+                initial_prompt=BASE_PROMPT if self.use_prompt else None,
+                word_timestamps=True,   # احتمال و زمان هر کلمه برای بازبینی کلمات مشکوک
                 compression_ratio_threshold=2.4,
                 log_prob_threshold=-1.0,
                 no_speech_threshold=0.5,
@@ -218,7 +239,9 @@ class Transcriber:
                     continue
                 if len(segs) >= 2 and segs[-1].clean == clean and segs[-2].clean == clean:
                     continue  # حلقهٔ تکرار
-                segs.append(Segment(s.start, s.end, self.pp.finalize(clean), clean))
+                words = [(w.word.strip(), float(w.start), float(w.end), float(w.probability))
+                         for w in (s.words or []) if w.word.strip()]
+                segs.append(Segment(s.start, s.end, self.pp.finalize(clean), clean, words))
         finally:
             if os.path.exists(wav):
                 os.remove(wav)
@@ -226,7 +249,7 @@ class Transcriber:
         text = "\n\n".join(self.pp.finalize(" ".join(p)) for p in _paragraphs(segs))
         if progress:
             progress(1.0, "تمام شد")
-        return Result(text=text, segments=segs, duration=duration, elapsed=time.time() - t0)
+        return Result(text=text, segments=segs, duration=duration, elapsed=time.time() - t0, source=str(path))
 
 
 def _paragraphs(segs: list[Segment], gap: float = 2.0, max_chars: int = 450) -> list[list[str]]:
