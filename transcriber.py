@@ -133,33 +133,12 @@ _REPOS = {
 }
 
 
-<<<<<<< Updated upstream
-LOCAL_MODELS_DIR = Path(__file__).parent / "models"
-# مدل‌های فارسی تنظیم‌شده: پوشهٔ CTranslate2 را در models/<نام> بگذارید (tools/convert_model.py)
-LOCAL_ALIASES = {"fa-large-v1": "whisper-large-fa-v1-ct2", "fa-lora": "fa-lora-ct2"}
-
-
-def available_models() -> list[str]:
-    """همهٔ مدل‌ها؛ مدل‌های محلی همیشه نشان داده می‌شوند (اگر پوشه نباشد هنگام اجرا راهنما می‌آید)."""
-    return list(_REPOS) + list(LOCAL_ALIASES)
-
-
-=======
->>>>>>> Stashed changes
 def _resolve_model(name: str) -> str:
     """دانلود مدل بدون هیچ توکنی (token=False) تا توکن منقضی روی سیستم خطای 401 ندهد."""
     if os.path.isdir(name):
         return name
-<<<<<<< Updated upstream
-    if name in LOCAL_ALIASES:
-        d = LOCAL_MODELS_DIR / LOCAL_ALIASES[name]
-        if d.is_dir():
-            return str(d)
-        raise RuntimeError(f"مدل «{name}» نصب نیست. ابتدا اجرا کنید:  python tools/convert_model.py vhdm/whisper-large-fa-v1 models/{LOCAL_ALIASES[name]}  (راهنما: models/README.md)")
-=======
     if is_github_model(name):  # مدل فارسی آماده (fa-v1) از آینهٔ GitHub
         return ensure_github_model(name)
->>>>>>> Stashed changes
     repo = _REPOS.get(name, name)
     if "/" not in repo:
         return name
