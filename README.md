@@ -47,6 +47,32 @@ python -m venv venv
 venv\Scripts\activate          # لینوکس/مک: source venv/bin/activate
 pip install -r requirements.txt
 ```
+### آماده‌سازی مدل فارسی Whisper
+
+برای استفاده از مدل فارسی `vhdm/whisper-large-fa-v1` ابتدا باید آن را به فرمت CTranslate2 تبدیل کنید.
+
+**در ویندوز (CMD):**
+
+```cmd
+set HF_HUB_DISABLE_IMPLICIT_TOKEN=1
+set HF_TOKEN=
+python tools/convert_model.py vhdm/whisper-large-fa-v1 models/whisper-large-fa-v1-ct2
+```
+
+**توضیحات:**
+- دستور اول ارسال خودکار توکن ذخیره‌شده Hugging Face را غیرفعال می‌کند.
+- دستور دوم توکن Hugging Face را فقط برای همین پنجره CMD خالی می‌کند.
+- دستور سوم مدل فارسی را دانلود کرده و به فرمت CTranslate2 تبدیل می‌کند.
+
+پس از پایان موفقیت‌آمیز تبدیل، پوشه زیر ایجاد می‌شود:
+
+```text
+models/whisper-large-fa-v1-ct2/
+```
+
+اکنون می‌توانید مدل فارسی را از داخل برنامه انتخاب کنید.
+
+**نکته:** تبدیل مدل فقط یک بار لازم است. در اجراهای بعدی نیازی به تکرار آن نیست، مگر اینکه پوشه مدل حذف شود.
 
 ## اجرا
 ```bash
