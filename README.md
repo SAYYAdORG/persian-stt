@@ -103,20 +103,31 @@ pip install -r requirements.txt
 ```
 اگر از نسخهٔ قبل ارتقا می‌دهید، دوباره `pip install -r requirements.txt` بزنید (`pyyaml` اضافه شده است).
 
-### روش دستی: تبدیل مدل فارسی از Hugging Face
-روش پیشنهادی همان `fa-v1` (بالا) است. اگر مدل را مستقیم از Hugging Face می‌خواهید:
+## مدل فارسی `fa-large-v1` (اختیاری)
 
-**در ویندوز (CMD):**
-```cmd
-set HF_HUB_DISABLE_IMPLICIT_TOKEN=1
-set HF_TOKEN=
-python tools/convert_model.py vhdm/whisper-large-fa-v1 models/whisper-large-fa-v1-ct2
+مدل `vhdm/whisper-large-fa-v1` یک Whisper ریزتنظیم‌شده برای فارسی است (پایه: `openai/whisper-large-v3-turbo`، مجوز MIT طبق model card).
+دقت آن روی گفتار **محاوره‌ای** باید با `benchmark.py` یا `tools/ab_test.py` در برابر `large-v3` سنجیده شود؛ WER حدود ۱۴٪ مربوط به دادهٔ تمیز سازنده است.
+
+برای استفاده باید یک بار به قالب CTranslate2 تبدیل شود:
+
+```bash
+pip install -r requirements-convert.txt        # torch و transformers؛ فقط برای تبدیل
+python tools/convert_fa_model.py               # خروجی: models/whisper-large-fa-v1-ct2
+python tools/convert_fa_model.py --quantization int8   # حجم کمتر (حدود نصف)
 ```
-- دستور اول ارسال خودکار توکن ذخیره‌شدهٔ Hugging Face را غیرفعال می‌کند.
-- دستور دوم توکن را فقط برای همین پنجرهٔ CMD خالی می‌کند.
-- دستور سوم مدل را دانلود و به CTranslate2 تبدیل می‌کند؛ پوشهٔ `models/whisper-large-fa-v1-ct2/` ساخته می‌شود و فقط یک بار لازم است.
 
-⚠️ `tools/convert_model.py` در ZIPی که برای ساخت v1.3 دریافت کردم نبود. اگر در پوشهٔ محلی شماست آن را نگه دارید و در Git کامیت کنید؛ وگرنه از `fa-v1` استفاده کنید.
+- اسکریپت مدل را بدون توکن دانلود می‌کند و فایل‌های جاافتاده (`tokenizer.json` و …) را از مدل پایه می‌گیرد.
+- پوشهٔ `models/` در `.gitignore` است و نباید در گیت کامیت شود.
+- پس از تبدیل می‌توانید `torch` و `transformers` را حذف کنید.
+
+## عیب‌یابی (افزوده‌ها)
+
+| خطا | علت و راه‌حل |
+|---|---|
+| `TypeError: get_logger() takes 1 positional argument…` و `startup-events … code 500` | FastAPI 0.142+ با OpenTelemetry ناسازگار است: `pip install "fastapi>=0.115,<0.142"` |
+| `NameError: name 'torch' is not defined` هنگام تبدیل | `pip install -r requirements-convert.txt` |
+| `File tokenizer.json does not exist in model …` | از `tools/convert_fa_model.py` استفاده کنید (نه مبدل مستقیم CTranslate2) |
+| `مدل «fa-large-v1» نصب نیست` | هنوز تبدیل انجام نشده یا پوشهٔ `models/whisper-large-fa-v1-ct2` ناقص است (باید `model.bin` داشته باشد) |
 
 ## اجرا
 ```bash
