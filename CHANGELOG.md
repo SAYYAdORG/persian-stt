@@ -2,6 +2,14 @@
 
 قالب بر اساس [Keep a Changelog](https://keepachangelog.com/) و نسخه‌گذاری [SemVer](https://semver.org/) است:
 `MAJOR.MINOR.PATCH` — ویژگی جدید = MINOR، رفع اشکال = PATCH، تغییر ناسازگار = MAJOR.
+
+### رفع اشکال
+- پین `fastapi>=0.115,<0.142` در `requirements.txt` (خطای `get_logger()` با FastAPI 0.142+ و شکست راه‌اندازی Gradio).
+
+### افزوده‌شده
+- `tools/convert_fa_model.py`: تبدیل مدل فارسی به CTranslate2 حتی بدون `tokenizer.json` (از مدل پایه گرفته می‌شود).
+- `requirements-convert.txt`: وابستگی‌های فقط-تبدیل (`torch`, `transformers`).
+
 ## [1.3.0] - 2026-12-04
 
 <<<<<<< Updated upstream
