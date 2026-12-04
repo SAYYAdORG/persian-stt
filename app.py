@@ -29,7 +29,7 @@ from grammar import diff_html, fix_text, llm_candidates
 from review import (Vocab, add_pause_punct, ai_prompt, build_review, highlight_html,
                     replace_nth, table_rows)
 
-from transcriber import OUTPUT_DIR, Transcriber, load_hotwords, make_clip, write_outputs
+from transcriber import OUTPUT_DIR, Transcriber, available_models, load_hotwords, make_clip, write_outputs
 
 CSS = """
 @import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
@@ -44,18 +44,18 @@ textarea, input[type=text] { direction: rtl; text-align: right; }
 footer { display: none !important; }
 """
 
-MODELS = ["large-v3", "large-v3-turbo", "large-v2", "medium", "small"]
+MODELS = available_models()
 
 
 def process(files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords, pause_punct,
-            progress=gr.Progress()):
+            profile="fast", progress=gr.Progress()):
     if not files:
         raise gr.Error("لطفاً حداقل یک فایل صوتی انتخاب کنید.")
     paths = [Path(getattr(f, "name", f)) for f in files]
     n = len(paths)
     tr = Transcriber(
         model=model, device=device, mode="formal" if mode.startswith("رسمی") else "spoken",
-        digits="fa" if digits else "keep", enhance=enhance,
+        digits="fa" if digits else "keep", enhance=enhance, profile=profile,
     )
     texts, out_files, lines = [], [], []
     last = None
@@ -171,6 +171,8 @@ def build() -> gr.Blocks:
                 with gr.Accordion("تنظیمات", open=False):
                     model = gr.Dropdown(MODELS, value="large-v3", allow_custom_value=True,
                                         label="مدل (بزرگ‌تر = دقیق‌تر؛ می‌توانید نام مدل Hugging Face یا مسیر محلی بنویسید)")
+                    profile = gr.Radio(["fast", "balanced", "accuracy"], value="fast",
+                                       label="پروفایل (balanced/accuracy: قطعات کم‌اطمینان دوباره بررسی می‌شوند؛ کندتر)")
                     device = gr.Radio(["auto", "cuda", "cpu"], value="auto", label="پردازنده")
                     mode = gr.Radio(["گفتاری (همان‌طور که گفته شده)", "رسمی (نوشتاری)"],
                                     value="گفتاری (همان‌طور که گفته شده)", label="لحن متن خروجی")
@@ -224,7 +226,7 @@ def build() -> gr.Blocks:
                                        show_copy_button=True)
                     diff = gr.HTML(label="تغییرات")
                     fix_msg = gr.Markdown()
-        go.click(process, [files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords, pause_punct],
+        go.click(process, [files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords, pause_punct, profile],
                  [out, dl, status, state, resolved]).then(
             review_run, [out, state, thr, resolved], [rev_html, table, flagged, rev_note])
         rev_btn.click(review_run, [out, state, thr, resolved], [rev_html, table, flagged, rev_note])

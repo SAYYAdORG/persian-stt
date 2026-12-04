@@ -1,0 +1,12 @@
+# فقط برای آموزش/تبدیل مدل (Colab)؛ برای اجرای روزمره در ویندوز لازم نیست
+-r requirements.txt
+torch
+transformers>=4.44
+datasets[audio]
+peft>=0.12
+accelerate
+evaluate
+jiwer
+ctranslate2>=4.4
+soundfile
+librosa

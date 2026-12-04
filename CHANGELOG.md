@@ -6,6 +6,17 @@
 ## [1.2.0] - 2026-12-04
 
 
+## [1.3.0] - 2026-12-04
+
+### افزوده‌شده
+- **پروفایل‌ها** (`--profile`، رابط): `fast` (رفتار ۱.۲، پیش‌فرض)، `balanced` و `accuracy`. در دو حالت اخیر قطعاتی که `exp(avg_logprob)` آن‌ها کم است با رمزگشایی قوی‌تر (و در accuracy با مدل دوم `large-v3-turbo`) دوباره پردازش می‌شوند؛ جایگزینی فقط در صورت مطمئن‌تر بودن، و متن دیگر در `Segment.alt` می‌ماند.
+- `Segment.conf` (اطمینان در سطح قطعه؛ احتمال واقعی صحت کلمه نیست).
+- مدل‌های محلی: `models/` با نام‌های کوتاه `fa-large-v1` و `fa-lora` (مدل vhdm/whisper-large-fa-v1، MIT؛ از مخزن devie-dev/persian-stt-models)، و `tools/convert_model.py`.
+- `benchmark.py`: نرخ جایگزینی/حذف/درج، RTF، حالت `--dir samples` با `metadata.csv` و جدول به تفکیک دسته، و مقایسهٔ چند مدل (`--model a,b`).
+- `notebooks/colab_finetune.ipynb`: آموزش LoRA روی T4 با checkpoint در Drive، ادغام، تبدیل به CTranslate2، تست و ZIP.
+- `requirements-train.txt` جدا از `requirements.txt` (ویندوز).
+
+
 ### افزوده‌شده
 - `data/words.txt` (۳۵٬۴۸۹ واژهٔ گفتاری از فهرست بسامد زیرنویس‌های فارسی) و `tools/import_freqlist.py`: پیشنهاددهنده روی ۲۱ جفت نمونه از ۱ به ۶ مورد درست رسید (۷ با واژه‌های ویژه). منبع: hermitdave/FrequencyWords (CC-BY-SA 4.0؛ پیش از استفادهٔ تجاری بررسی کنید).
 - `data/hotwords.txt`: واژه‌های ویژه از فایل خوانده می‌شود (علاوه بر کادر رابط) و هم به prompt اولیه می‌رود هم به واژگان بازبینی.

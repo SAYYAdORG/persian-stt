@@ -14,6 +14,7 @@ def main():
     ap = argparse.ArgumentParser(description="تبدیل فایل صوتی به متن فارسی")
     ap.add_argument("files", nargs="+")
     ap.add_argument("--model", default="large-v3")
+    ap.add_argument("--profile", default="fast", choices=["fast", "balanced", "accuracy"])
     ap.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
     ap.add_argument("--mode", default="spoken", choices=["spoken", "formal"])
     ap.add_argument("--timestamps", action="store_true")
@@ -23,7 +24,7 @@ def main():
     ap.add_argument("--out", default=str(OUTPUT_DIR))
     a = ap.parse_args()
 
-    tr = Transcriber(model=a.model, device=a.device, mode=a.mode, digits="fa", enhance=not a.no_enhance)
+    tr = Transcriber(model=a.model, device=a.device, mode=a.mode, digits="fa", enhance=not a.no_enhance, profile=a.profile)
     for f in a.files:
         print(f"→ {f}")
         res = tr.transcribe(f, lambda p, d: print(f"\r  {p * 100:5.1f}% {d}   ", end="", flush=True), a.hotwords)
