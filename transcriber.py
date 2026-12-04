@@ -136,9 +136,8 @@ LOCAL_ALIASES = {"fa-large-v1": "whisper-large-fa-v1-ct2", "fa-lora": "fa-lora-c
 
 
 def available_models() -> list[str]:
-    """مدل‌های استاندارد + مدل‌های محلی که واقعاً در models/ هستند."""
-    extra = [a for a, d in LOCAL_ALIASES.items() if (LOCAL_MODELS_DIR / d).is_dir()]
-    return list(_REPOS) + extra
+    """همهٔ مدل‌ها؛ مدل‌های محلی همیشه نشان داده می‌شوند (اگر پوشه نباشد هنگام اجرا راهنما می‌آید)."""
+    return list(_REPOS) + list(LOCAL_ALIASES)
 
 
 def _resolve_model(name: str) -> str:
@@ -149,7 +148,7 @@ def _resolve_model(name: str) -> str:
         d = LOCAL_MODELS_DIR / LOCAL_ALIASES[name]
         if d.is_dir():
             return str(d)
-        raise RuntimeError(f"مدل محلی «{name}» پیدا نشد. پوشهٔ {d} را بسازید (راهنما: models/README.md).")
+        raise RuntimeError(f"مدل «{name}» نصب نیست. ابتدا اجرا کنید:  python tools/convert_model.py vhdm/whisper-large-fa-v1 models/{LOCAL_ALIASES[name]}  (راهنما: models/README.md)")
     repo = _REPOS.get(name, name)
     if "/" not in repo:
         return name
