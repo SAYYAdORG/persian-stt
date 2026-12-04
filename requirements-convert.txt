@@ -1,0 +1,4 @@
+# فقط برای تبدیل مدل (tools/convert_fa_model.py)؛ برای اجرای روزمره لازم نیست.
+# بعد از تبدیل می‌توانید حذفشان کنید:  pip uninstall torch transformers
+torch
+transformers>=4.44
