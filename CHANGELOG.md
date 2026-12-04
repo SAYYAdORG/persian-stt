@@ -3,7 +3,8 @@
 قالب بر اساس [Keep a Changelog](https://keepachangelog.com/) و نسخه‌گذاری [SemVer](https://semver.org/) است:
 `MAJOR.MINOR.PATCH` — ویژگی جدید = MINOR، رفع اشکال = PATCH، تغییر ناسازگار = MAJOR.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-04
+
 
 ### افزوده‌شده
 - `data/words.txt` (۳۵٬۴۸۹ واژهٔ گفتاری از فهرست بسامد زیرنویس‌های فارسی) و `tools/import_freqlist.py`: پیشنهاددهنده روی ۲۱ جفت نمونه از ۱ به ۶ مورد درست رسید (۷ با واژه‌های ویژه). منبع: hermitdave/FrequencyWords (CC-BY-SA 4.0؛ پیش از استفادهٔ تجاری بررسی کنید).
