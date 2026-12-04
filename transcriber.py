@@ -2,7 +2,6 @@
 """تبدیل فایل صوتی (هر فرمتی) به متن فارسی با faster-whisper + پس‌پردازش فارسی."""
 from __future__ import annotations
 
-import math
 import os
 import shutil
 import subprocess
@@ -12,6 +11,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from asr.confidence import Thresholds, flag_segment, segment_confidence
+from asr.ensemble import Alternative, choose
+from asr.models import ensure_github_model, is_github_model
+from asr.profiles import load_profile
 from postprocess import PostProcessor
 
 # مدل‌های Whisper عمومی‌اند و به توکن نیاز ندارند. اگر توکن قدیمی/منقضی Hugging Face
@@ -130,6 +133,7 @@ _REPOS = {
 }
 
 
+<<<<<<< Updated upstream
 LOCAL_MODELS_DIR = Path(__file__).parent / "models"
 # مدل‌های فارسی تنظیم‌شده: پوشهٔ CTranslate2 را در models/<نام> بگذارید (tools/convert_model.py)
 LOCAL_ALIASES = {"fa-large-v1": "whisper-large-fa-v1-ct2", "fa-lora": "fa-lora-ct2"}
@@ -140,15 +144,22 @@ def available_models() -> list[str]:
     return list(_REPOS) + list(LOCAL_ALIASES)
 
 
+=======
+>>>>>>> Stashed changes
 def _resolve_model(name: str) -> str:
     """دانلود مدل بدون هیچ توکنی (token=False) تا توکن منقضی روی سیستم خطای 401 ندهد."""
     if os.path.isdir(name):
         return name
+<<<<<<< Updated upstream
     if name in LOCAL_ALIASES:
         d = LOCAL_MODELS_DIR / LOCAL_ALIASES[name]
         if d.is_dir():
             return str(d)
         raise RuntimeError(f"مدل «{name}» نصب نیست. ابتدا اجرا کنید:  python tools/convert_model.py vhdm/whisper-large-fa-v1 models/{LOCAL_ALIASES[name]}  (راهنما: models/README.md)")
+=======
+    if is_github_model(name):  # مدل فارسی آماده (fa-v1) از آینهٔ GitHub
+        return ensure_github_model(name)
+>>>>>>> Stashed changes
     repo = _REPOS.get(name, name)
     if "/" not in repo:
         return name
@@ -191,9 +202,11 @@ class Segment:
     text: str   # نهایی (با نشانه‌گذاری و اصلاح ضرب‌المثل)
     clean: str  # پاک‌سازی‌شده، بدون نقطهٔ پایانی اجباری
     words: list = field(default_factory=list)  # (کلمه، شروع، پایان، احتمال) از Whisper
-    conf: float = 1.0   # exp(avg_logprob) در سطح قطعه؛ احتمال درستی کلمه نیست، فقط شاخص نسبی
-    alt: str = ""       # خروجی دیگر (بازبینی انتخابی) وقتی دو مدل اختلاف داشتند
-    rechecked: bool = False
+    confidence: float = 0.0   # exp(avg_logprob) سطح قطعه؛ احتمال واقعی نیست
+    flags: list = field(default_factory=list)         # علت‌های مشکوک بودن (asr/confidence.py)
+    alternatives: list = field(default_factory=list)  # خروجی‌های بازبینی انتخابی (asr/ensemble.Alternative)
+    recheck: str = ""         # kept | replaced | agree | disputed
+    raw: str = ""             # خروجی خام ASR پیش از هر پاک‌سازی/اصلاح
 
 
 @dataclass
@@ -221,17 +234,6 @@ class Result:
 
 
 # ------------------------------------------------------------------ رونویس‌کننده
-# پروفایل‌ها: fast = رفتار نسخهٔ ۱.۲ (بدون بازبینی). تا وقتی با benchmark.py ثابت نشده
-# که accuracy روی صدای شما بهتر است، پیش‌فرض fast می‌ماند.
-PROFILES = {
-    "fast":     dict(beam_size=5,  recheck=False, recheck_model=None),
-    "balanced": dict(beam_size=5,  recheck=True,  recheck_model=None),          # همان مدل، رمزگشایی متفاوت
-    "accuracy": dict(beam_size=8,  recheck=True,  recheck_model="large-v3-turbo"),  # مدل دوم برای قطعات مشکوک
-}
-RECHECK_THRESHOLD = 0.55   # قطعه‌ای با exp(avg_logprob) کمتر از این بازبینی می‌شود
-RECHECK_MARGIN = 0.03      # جایگزین فقط وقتی پذیرفته می‌شود که حداقل این‌قدر مطمئن‌تر باشد
-
-
 class Transcriber:
     def __init__(
         self,
@@ -246,15 +248,13 @@ class Transcriber:
         repetition_penalty: float = 1.05,
         condition_on_previous_text: bool = False,
         profile: str = "fast",
-        recheck_model: Optional[str] = None,
-        recheck_threshold: float = RECHECK_THRESHOLD,
+        raw_dir: str | Path | None = None,
     ):
-        prof = PROFILES.get(profile, PROFILES["fast"])
-        if profile in ("balanced", "accuracy"):
-            beam_size = max(beam_size, prof["beam_size"])
-        self.recheck = prof["recheck"]
-        self.recheck_model = recheck_model or prof["recheck_model"] or model
-        self.recheck_threshold = recheck_threshold
+        self.cfg = load_profile(profile)
+        self.profile = profile
+        self.raw_dir = Path(raw_dir) if raw_dir else None  # اگر داده شود، خروجی خام ASR هم ذخیره می‌شود
+        self.thresholds = Thresholds(**{k: v for k, v in (self.cfg.get("thresholds") or {}).items()
+                                        if k in Thresholds.__dataclass_fields__})
         self.model_name, self.device, self.compute = model, device, compute
         self.enhance, self.beam_size, self.use_prompt = enhance, beam_size, use_prompt
         self.repetition_penalty = repetition_penalty
@@ -309,66 +309,57 @@ class Transcriber:
                     continue  # حلقهٔ تکرار
                 words = [(w.word.strip(), float(w.start), float(w.end), float(w.probability))
                          for w in (s.words or []) if w.word.strip()]
-                segs.append(Segment(s.start, s.end, self.pp.finalize(clean), clean, words,
-                                    conf=float(math.exp(min(0.0, s.avg_logprob)))))
-            if self.recheck and segs:
-                self._recheck(audio, segs, kwargs, progress)
+                conf = segment_confidence(s.avg_logprob)
+                flags = flag_segment(s.avg_logprob, words, s.no_speech_prob, s.compression_ratio, 0.0, self.thresholds)
+                segs.append(Segment(s.start, s.end, self.pp.finalize(clean), clean, words, conf, flags, raw=s.text.strip()))
+            if self.cfg.get("recheck") and segs:
+                if progress:
+                    progress(0.96, "بازبینی قطعه‌های مشکوک…")
+                self._recheck(segs, audio)
         finally:
             if os.path.exists(wav):
                 os.remove(wav)
 
         text = "\n\n".join(self.pp.finalize(" ".join(p)) for p in _paragraphs(segs))
+        if self.raw_dir:  # خروجی خام ASR همیشه قابل مقایسه با متن اصلاح‌شده بماند
+            self.raw_dir.mkdir(parents=True, exist_ok=True)
+            (self.raw_dir / (Path(path).stem + ".raw.txt")).write_text(
+                "\n".join(s.raw for s in segs) + "\n", encoding="utf-8-sig")
         if progress:
             progress(1.0, "تمام شد")
         return Result(text=text, segments=segs, duration=duration, elapsed=time.time() - t0, source=str(path))
 
-
-def _recheck_impl(self, audio, segs, base_kwargs, progress):
-    """مرحلهٔ B: فقط قطعات کم‌اطمینان با مدل/رمزگشایی دیگر دوباره پردازش می‌شوند.
-    خروجی جدید فقط در صورت مطمئن‌تر بودن جایگزین می‌شود؛ در هر حال متن دیگر در seg.alt می‌ماند."""
-    import numpy as np
-    weak = [s for s in segs if s.conf < self.recheck_threshold]
-    if not weak:
-        return
-    model = get_model(self.recheck_model, self.device, self.compute)
-    sr = 16000
-    for k, seg in enumerate(weak):
-        if progress:
-            progress(0.95 + 0.05 * k / len(weak), f"بازبینی قطعات مشکوک ({k + 1}/{len(weak)})…")
-        off = max(0.0, seg.start - 0.3)
-        clip = audio[int(off * sr): int((seg.end + 0.3) * sr)]
-        if len(clip) < sr // 4:
-            continue
-        clip = np.concatenate([clip, np.zeros(sr, dtype=np.float32)])
-        kw = dict(base_kwargs)
-        kw.update(beam_size=max(self.beam_size, 10), best_of=5, temperature=0.0, vad_filter=False,
-                  condition_on_previous_text=False)
-        try:
-            it, _ = model.transcribe(clip, **kw)
-            parts = list(it)
-        except Exception:
-            continue
-        if not parts:
-            continue
-        text = self.pp.clean_segment(" ".join(p.text for p in parts))
-        if not text:
-            continue
-        dur = sum(max(p.end - p.start, 0.01) for p in parts)
-        lp = sum(p.avg_logprob * max(p.end - p.start, 0.01) for p in parts) / dur
-        conf2 = math.exp(min(0.0, lp))
-        seg.rechecked = True
-        if text == seg.clean:
-            continue
-        if conf2 >= seg.conf + RECHECK_MARGIN:
-            seg.alt = seg.clean
-            seg.clean, seg.text, seg.conf = text, self.pp.finalize(text), conf2
-            seg.words = [(w.word.strip(), float(w.start) + off, float(w.end) + off, float(w.probability))
-                         for p in parts for w in (p.words or []) if w.word.strip()]
-        else:
-            seg.alt = text   # برای نمایش در بازبینی؛ متن اصلی حفظ می‌شود
-
-
-Transcriber._recheck = _recheck_impl
+    def _recheck(self, segs: list, audio) -> None:
+        """فقط قطعه‌های مشکوک را با مدل/تنظیم دیگر دوباره می‌خواند (بازبینی انتخابی)."""
+        cfg = self.cfg
+        flagged = sorted((s for s in segs if s.flags), key=lambda s: s.confidence)[: int(cfg["recheck_max_segments"])]
+        if not flagged:
+            return
+        alt_name = cfg.get("recheck_model") or self.model_name
+        model = get_model(alt_name, self.device, self.compute)
+        for s in flagged:
+            a, b = max(0, int((s.start - 0.3) * 16000)), min(len(audio), int((s.end + 0.3) * 16000))
+            clip = audio[a:b]
+            if len(clip) < 1600:
+                continue
+            gen, _ = model.transcribe(
+                clip, language="fa", task="transcribe", beam_size=int(cfg["recheck_beam_size"]),
+                temperature=[0.0], vad_filter=False, condition_on_previous_text=False,
+                initial_prompt=None, word_timestamps=True, repetition_penalty=self.repetition_penalty)
+            parts = list(gen)
+            text = self.pp.clean_segment(" ".join(p.text for p in parts))
+            if not text:
+                continue
+            conf = (sum(segment_confidence(p.avg_logprob) for p in parts) / len(parts))
+            off = a / 16000
+            words = [(w.word.strip(), float(w.start) + off, float(w.end) + off, float(w.probability))
+                     for p in parts for w in (p.words or []) if w.word.strip()]
+            alt = Alternative(text, conf, f"{alt_name}/beam{cfg['recheck_beam_size']}", words)
+            s.alternatives.append(alt)
+            new, status = choose(s.clean, s.confidence, [alt], bool(cfg.get("replace")))
+            s.recheck = status
+            if status == "replaced":
+                s.clean, s.text, s.words, s.confidence = new, self.pp.finalize(new), words or s.words, conf
 
 
 def _paragraphs(segs: list[Segment], gap: float = 2.0, max_chars: int = 450) -> list[list[str]]:

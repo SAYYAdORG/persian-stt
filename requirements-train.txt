@@ -1,0 +1,12 @@
+# فقط برای آموزش (Colab)؛ روی ویندوزِ اجرای روزمره لازم نیست
+torch
+transformers>=4.44
+datasets>=2.20
+peft>=0.12
+accelerate>=0.33
+evaluate
+jiwer
+librosa
+soundfile
+ctranslate2>=4.3
+sentencepiece

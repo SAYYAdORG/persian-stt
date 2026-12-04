@@ -1,0 +1,12 @@
+# تشخیص اولیه + بازبینی همهٔ قطعه‌های مشکوک با مدل دوم (اگر داده شود) یا beam بزرگ‌تر
+profile: accuracy
+model: large-v3
+beam_size: 5
+recheck: true
+recheck_max_segments: 40
+recheck_beam_size: 10
+recheck_model: null      # مثلاً fa-v1 پس از اثبات با benchmark
+replace: false           # تا وقتی benchmark سودمندی را نشان نداده، فقط جایگزین‌ها ثبت می‌شوند
+thresholds:
+  low_conf: 0.60
+  low_word_prob: 0.35

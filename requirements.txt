@@ -2,6 +2,7 @@ faster-whisper>=1.1.0
 gradio>=4.44,<6
 rapidfuzz>=3.6
 imageio-ffmpeg>=0.4.9
+<<<<<<< Updated upstream
 torch
 transformers>=4.44
 datasets[audio]
@@ -12,3 +13,6 @@ jiwer
 ctranslate2>=4.4
 soundfile
 librosa
+=======
+pyyaml>=6
+>>>>>>> Stashed changes

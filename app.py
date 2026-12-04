@@ -29,7 +29,7 @@ from grammar import diff_html, fix_text, llm_candidates
 from review import (Vocab, add_pause_punct, ai_prompt, build_review, highlight_html,
                     replace_nth, table_rows)
 
-from transcriber import OUTPUT_DIR, Transcriber, available_models, load_hotwords, make_clip, write_outputs
+from transcriber import OUTPUT_DIR, Transcriber, load_hotwords, make_clip, write_outputs
 
 CSS = """
 @import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
@@ -51,6 +51,7 @@ span[data-testid="block-info"] { background: none !important; padding: 0 !import
 footer { display: none !important; }
 """
 
+<<<<<<< Updated upstream
 
 def _theme():
     try:
@@ -63,17 +64,21 @@ def _theme():
 
 
 MODELS = available_models()
+=======
+MODELS = ["large-v3", "large-v3-turbo", "fa-v1", "large-v2", "medium", "small"]
+>>>>>>> Stashed changes
 
 
 def process(files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords, pause_punct,
-            profile="fast", progress=gr.Progress()):
+            profile="Accuracy", progress=gr.Progress()):
     if not files:
         raise gr.Error("لطفاً حداقل یک فایل صوتی انتخاب کنید.")
     paths = [Path(getattr(f, "name", f)) for f in files]
     n = len(paths)
     tr = Transcriber(
         model=model, device=device, mode="formal" if mode.startswith("رسمی") else "spoken",
-        digits="fa" if digits else "keep", enhance=enhance, profile=profile,
+        digits="fa" if digits else "keep", enhance=enhance,
+        profile=str(profile).lower(), raw_dir=OUTPUT_DIR / "raw",
     )
     texts, out_files, lines = [], [], []
     last = None
@@ -93,7 +98,10 @@ def process(files, model, device, mode, digits, timestamps, want_srt, enhance, h
         out_files += write_outputs(res, stem, OUTPUT_DIR, timestamps, want_srt)
         body = res.render(timestamps)
         texts.append(body if n == 1 else f"━━ {p.name} ━━\n{body}")
-        lines.append(f"✅ {p.name} — مدت صدا {res.duration:.0f}s، زمان پردازش {res.elapsed:.0f}s")
+        n_flag = sum(1 for sg in res.segments if sg.flags)
+        n_disp = sum(1 for sg in res.segments if sg.recheck == "disputed")
+        extra = f"، {n_flag} قطعهٔ مشکوک" + (f" ({n_disp} مورد اختلاف باقی‌مانده)" if n_disp else "") if n_flag else ""
+        lines.append(f"✅ {p.name} — مدت صدا {res.duration:.0f}s، زمان پردازش {res.elapsed:.0f}s{extra}")
     status = "\n".join(lines) + f"\n\nمجموع زمان: {time.time() - t0:.0f} ثانیه"
     state = None
     if n == 1 and last is not None:
@@ -182,6 +190,7 @@ MODEL_CHOICES = [(("fa-large-v1 — فارسی تنظیم‌شده" if m == "fa-
 
 
 def build() -> gr.Blocks:
+<<<<<<< Updated upstream
     with gr.Blocks(css=CSS, title="گفتار به متن فارسی", theme=_theme()) as demo:
         gr.HTML("<div id='hero'><h1>🎙️ گفتار به متن فارسی</h1>"
                 "<p>فایل صوتی یا تصویری را رها کنید؛ متن را تحویل بگیرید.</p></div>")
@@ -209,6 +218,28 @@ def build() -> gr.Blocks:
                     digits = gr.Checkbox(True, label="ارقام فارسی (۱۲۳)")
                     pause_punct = gr.Checkbox(True, label="ویرگول و نقطه از روی مکث")
                     enhance = gr.Checkbox(True, label="بهبود صدا")
+=======
+    with gr.Blocks(css=CSS, title="گفتار به متن فارسی", theme=gr.themes.Soft()) as demo:
+        gr.HTML(
+            "<div id='hero'><h1>🎙️ تبدیل گفتار به متن فارسی</h1>"
+            "<p>فایل صوتی یا تصویری با هر پسوندی را بکشید و رها کنید؛ متن فارسی دقیق تحویل بگیرید.</p></div>"
+        )
+        with gr.Row():
+            with gr.Column(scale=4):
+                files = gr.File(
+                    label="فایل‌های صوتی / تصویری (mp3, wav, m4a, ogg, opus, flac, aac, wma, mp4, mkv, webm, …)",
+                    file_count="multiple", file_types=["audio", "video"], height=170,
+                )
+                with gr.Accordion("تنظیمات", open=False):
+                    model = gr.Dropdown(MODELS, value="large-v3", allow_custom_value=True,
+                                        label="مدل (بزرگ‌تر = دقیق‌تر؛ می‌توانید نام مدل Hugging Face یا مسیر محلی بنویسید)")
+                    device = gr.Radio(["auto", "cuda", "cpu"], value="auto", label="پردازنده")
+                    mode = gr.Radio(["گفتاری (همان‌طور که گفته شده)", "رسمی (نوشتاری)"],
+                                    value="گفتاری (همان‌طور که گفته شده)", label="لحن متن خروجی")
+                    profile = gr.Radio(["Accuracy", "Balanced", "Fast"], value="Accuracy",
+                                       label="پروفایل پردازش (Accuracy: بازبینی انتخابی قطعه‌های مشکوک؛ کندتر)")
+                    digits = gr.Checkbox(True, label="تبدیل ارقام به فارسی (۱۲۳)")
+>>>>>>> Stashed changes
                     timestamps = gr.Checkbox(False, label="زمان‌بندی در ابتدای هر خط")
                     want_srt = gr.Checkbox(False, label="ساخت زیرنویس (SRT)")
             # ---------------- ستون خروجی

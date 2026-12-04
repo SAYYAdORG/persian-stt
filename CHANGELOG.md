@@ -4,18 +4,26 @@
 `MAJOR.MINOR.PATCH` — ویژگی جدید = MINOR، رفع اشکال = PATCH، تغییر ناسازگار = MAJOR.
 ## [1.3.0] - 2026-12-04
 
+<<<<<<< Updated upstream
 ## [1.2.0] - 2026-12-04
 
 
+=======
+## [1.3.0] - Accuracy Engine
+>>>>>>> Stashed changes
 
 ### افزوده‌شده
-- **پروفایل‌ها** (`--profile`، رابط): `fast` (رفتار ۱.۲، پیش‌فرض)، `balanced` و `accuracy`. در دو حالت اخیر قطعاتی که `exp(avg_logprob)` آن‌ها کم است با رمزگشایی قوی‌تر (و در accuracy با مدل دوم `large-v3-turbo`) دوباره پردازش می‌شوند؛ جایگزینی فقط در صورت مطمئن‌تر بودن، و متن دیگر در `Segment.alt` می‌ماند.
-- `Segment.conf` (اطمینان در سطح قطعه؛ احتمال واقعی صحت کلمه نیست).
-- مدل‌های محلی: `models/` با نام‌های کوتاه `fa-large-v1` و `fa-lora` (مدل vhdm/whisper-large-fa-v1، MIT؛ از مخزن devie-dev/persian-stt-models)، و `tools/convert_model.py`.
-- `benchmark.py`: نرخ جایگزینی/حذف/درج، RTF، حالت `--dir samples` با `metadata.csv` و جدول به تفکیک دسته، و مقایسهٔ چند مدل (`--model a,b`).
-- `notebooks/colab_finetune.ipynb`: آموزش LoRA روی T4 با checkpoint در Drive، ادغام، تبدیل به CTranslate2، تست و ZIP.
-- `requirements-train.txt` جدا از `requirements.txt` (ویندوز).
+- **پروفایل‌های پردازش** (`configs/fast|balanced|accuracy.yaml`، گزینهٔ `--profile` در CLI و انتخاب در رابط). Accuracy پیش‌فرض رابط است.
+- **بازبینی انتخابی** (`asr/ensemble.py`): فقط قطعه‌های مشکوک با beam بزرگ‌تر یا مدل دوم دوباره خوانده می‌شوند. به‌طور پیش‌فرض جایگزین‌ها فقط ثبت می‌شوند (`replace: false`)؛ تا وقتی benchmark سودمندی را نشان نداده، متن خودکار عوض نمی‌شود.
+- **اطمینان سطح قطعه** (`asr/confidence.py`): `exp(avg_logprob)` + نسبت کلمه‌های کم‌اطمینان + تکرار/عدم گفتار؛ هر قطعه `flags` دارد. این احتمال واقعی درستی نیست.
+- **خروجی خام ASR** با `--save-raw` در `outputs/raw` ذخیره می‌شود.
+- **مدل فارسی آماده `fa-v1`** (آینهٔ GitHub `devie-dev/persian-stt-models`، نسخهٔ CTranslate2 int8 از `vhdm/whisper-large-fa-v1`، ~۶۵۴MB): در رابط/CLI با نام `fa-v1` انتخاب می‌شود و بار اول دانلود می‌شود. ⚠️ مجوز MIT طبق README مخزن؛ منشأ داده و دقت روی گفتار شما باید با benchmark تأیید شود.
+- `asr/chunker.py` و `asr/merger.py`: قطعه‌بندی هم‌پوشان (برش در نقطهٔ ساکت) و ادغام بدون تکرار/حذف. (فعلاً به‌صورت کتابخانه و آزمون‌شده؛ faster-whisper خودش پنجرهٔ ۳۰ثانیه‌ای دارد.)
+- `evaluation/`: نرمال‌سازی، WER/CER با تفکیک S/D/I و WER خام/نرمال، ارزیابی روی `samples/` با `metadata.csv`، مقایسهٔ مدل‌ها (`compare_models.py`) و دروازهٔ رگرسیون (`regression.py`).
+- `training/` + `notebooks/colab_finetune.ipynb`: آماده‌سازی و اعتبارسنجی دیتاست، آموزش LoRA، ادغام و تبدیل به CTranslate2، ارزیابی checkpoint. (روی GPU آزمایش نشده.)
+- `tests/` (pytest) و اجرای آن در CI. `requirements-train.txt` و `requirements-dev.txt` جدا شدند.
 
+## [Unreleased]
 
 ### افزوده‌شده
 - `data/words.txt` (۳۵٬۴۸۹ واژهٔ گفتاری از فهرست بسامد زیرنویس‌های فارسی) و `tools/import_freqlist.py`: پیشنهاددهنده روی ۲۱ جفت نمونه از ۱ به ۶ مورد درست رسید (۷ با واژه‌های ویژه). منبع: hermitdave/FrequencyWords (CC-BY-SA 4.0؛ پیش از استفادهٔ تجاری بررسی کنید).

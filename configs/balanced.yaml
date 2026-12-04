@@ -1,0 +1,9 @@
+# یک تشخیص + بازبینی محدود قطعه‌های مشکوک با تنظیم دیگر (همان مدل)
+profile: balanced
+model: large-v3
+beam_size: 5
+recheck: true
+recheck_max_segments: 8
+recheck_beam_size: 10
+recheck_model: null
+replace: false

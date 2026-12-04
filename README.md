@@ -3,7 +3,11 @@
 تبدیل فایل صوتی یا تصویری (mp3، wav، m4a، ogg، opus، flac، mp4، mkv، webm و …) به **متن فارسی** با Whisper،
 همراه با پس‌پردازش فارسی (نیم‌فاصله، ضرب‌المثل، اصطلاحات، لحن گفتاری/رسمی)، ابزار اصلاح املا و دستور زبان، و رابط وب.
 
+<<<<<<< Updated upstream
 > **نسخهٔ فعلی:** `1.3.0` — تاریخچه در [CHANGELOG.md](CHANGELOG.md)
+=======
+> **نسخهٔ فعلی:** `1.1.0` — تاریخچه در [CHANGELOG.md](CHANGELOG.md)
+>>>>>>> Stashed changes
 
 ## ویژگی‌ها
 - **رونویسی:** Whisper `large-v3` با زبان ثابت فارسی (faster-whisper)؛ مدل‌های `large-v3-turbo`، `medium`، `small` هم قابل انتخاب‌اند.
@@ -123,3 +127,16 @@ data/             proverbs.txt، idioms.txt، corrections.txt
 ## نسخه‌گذاری و مشارکت
 - نسخه در فایل `VERSION` و تگ‌های Git (`v1.0.0`، …) ثبت می‌شود؛ تغییرات در `CHANGELOG.md`.
 - پیام کامیت‌ها: `feat:` ویژگی، `fix:` رفع اشکال، `docs:` مستندات، `chore:` کارهای جانبی.
+
+
+## نسخهٔ ۱.۳ — موتور دقت
+
+```
+python cli.py a.mp3 --profile accuracy --save-raw
+python -m evaluation.evaluate --samples samples --model large-v3 --out reports/large-v3.json
+python -m evaluation.compare_models --samples samples --models large-v3 large-v3-turbo fa-v1
+python -m evaluation.regression --baseline reports/large-v3.json --new reports/new.json --min-gain 0.15
+```
+نمونهٔ ارزیابی: `samples/audio/x.wav` + `samples/references/x.txt` + `samples/metadata.csv` (قالب: `metadata.csv.example`).
+هیچ تغییری بدون benchmark پذیرفته نشود؛ هدف اولیه ۱۵٪ کاهش نسبی WER نسبت به Baseline است (هدف مهندسی، نه تضمین).
+آموزش اختصاصی: `notebooks/colab_finetune.ipynb`.

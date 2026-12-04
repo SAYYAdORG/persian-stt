@@ -1,0 +1,5 @@
+# یک بار پردازش، بدون بازبینی چندمرحله‌ای
+profile: fast
+model: large-v3
+beam_size: 5
+recheck: false
