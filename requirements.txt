@@ -1,5 +1,7 @@
 faster-whisper>=1.1.0
 gradio>=4.44,<6
+# FastAPI 0.142+ (OpenTelemetry داخلی) روی بعضی محیط‌ها خطای get_logger می‌دهد و Gradio بالا نمی‌آید
+fastapi>=0.115,<0.142
 rapidfuzz>=3.6
 imageio-ffmpeg>=0.4.9
 pyyaml>=6
