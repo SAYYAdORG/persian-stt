@@ -1,6 +1,11 @@
 faster-whisper>=1.1.0
 gradio>=4.44,<6
+# FastAPI 0.142+ (OpenTelemetry داخلی) روی بعضی محیط‌ها خطای get_logger می‌دهد و Gradio بالا نمی‌آید
+fastapi>=0.115,<0.142
 rapidfuzz>=3.6
 imageio-ffmpeg>=0.4.9
 pyyaml>=6
+<<<<<<< HEAD
 # توجه: Ollama (برای اصلاح هوشمند اختیاری) برنامهٔ جداست و با pip نصب نمی‌شود؛ بعد از pip install اجرا کنید: python tools/setup_llm.py
+=======
+>>>>>>> 7f0e6e11fda3376d7f3308d9ae284d1cd4e23f55
