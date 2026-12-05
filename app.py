@@ -35,42 +35,27 @@ CSS = """
 @import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
 .gradio-container { font-family: Vazirmatn, Tahoma, sans-serif !important; direction: rtl; max-width: 1180px !important; margin: auto; }
 .gradio-container * { font-family: Vazirmatn, Tahoma, sans-serif !important; }
-textarea, input[type=text] { direction: rtl; text-align: right; }
-#hero { padding: 14px 4px 10px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-#hero h1 { font-size: 1.45rem; margin: 0; font-weight: 700; }
-#hero p { opacity: .65; margin: 0; font-size: .92rem; }
-.card { border: 1px solid var(--border-color-primary); border-radius: 14px; padding: 14px !important;
-        background: var(--block-background-fill); }
-#go { font-size: 1.05rem; padding: 12px; border-radius: 12px; }
+textarea, input[type=text], input[type=password] { direction: rtl; text-align: right; }
+#hero { background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: #fff; border-radius: 20px;
+        padding: 26px 20px; margin: 10px 0 14px; text-align: center; box-shadow: 0 8px 24px rgba(79,70,229,.25); }
+#hero h1 { font-size: 1.8rem; margin: 0 0 6px; color: #fff; }
+#hero p { margin: 0; opacity: .88; font-size: .98rem; }
+.card { border: 1px solid var(--border-color-primary); border-radius: 16px; padding: 14px !important;
+        background: var(--background-fill-primary); box-shadow: 0 1px 4px rgba(0,0,0,.05); }
+.card-title { font-weight: 700; font-size: 1.02rem; margin: 2px 0 8px; }
+.hint { opacity: .7; font-size: .88rem; margin: 0 0 8px; }
+button[role=tab] { font-size: 1rem !important; font-weight: 600 !important; }
+#go { font-size: 1.12rem; min-height: 50px; border-radius: 12px; }
 #out textarea { font-size: 1.05rem; line-height: 2; }
-#files { min-height: 0; }
-.gr-group, .gradio-container .block { box-shadow: none !important; }
-span[data-testid="block-info"] { background: none !important; padding: 0 !important; font-weight: 600;
-        color: var(--body-text-color) !important; }
-.tab-nav button, .tabs > div:first-child button { font-size: .98rem; }
+#status textarea { font-size: .92rem; }
 footer { display: none !important; }
 """
 
-<<<<<<< Updated upstream
-
-def _theme():
-    try:
-        return gr.themes.Base(primary_hue="indigo", neutral_hue="slate", radius_size="lg").set(
-            block_title_background_fill="transparent", block_title_padding="0",
-            block_title_text_color="*body_text_color", block_title_text_weight="600",
-            block_label_background_fill="transparent", block_label_border_width="0px")
-    except Exception:
-        return gr.themes.Soft()
-
-
-MODELS = available_models()
-=======
 MODELS = ["large-v3", "large-v3-turbo", "fa-v1", "large-v2", "medium", "small"]
->>>>>>> Stashed changes
 
 
 def process(files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords, pause_punct,
-            profile="Accuracy", progress=gr.Progress()):
+            profile="Accuracy", llm=False, llm_model="", llm_url="", progress=gr.Progress()):
     if not files:
         raise gr.Error("لطفاً حداقل یک فایل صوتی انتخاب کنید.")
     paths = [Path(getattr(f, "name", f)) for f in files]
@@ -79,6 +64,7 @@ def process(files, model, device, mode, digits, timestamps, want_srt, enhance, h
         model=model, device=device, mode="formal" if mode.startswith("رسمی") else "spoken",
         digits="fa" if digits else "keep", enhance=enhance,
         profile=str(profile).lower(), raw_dir=OUTPUT_DIR / "raw",
+        llm=bool(llm), llm_model=(llm_model or "").strip() or None, llm_url=(llm_url or "").strip() or None,
     )
     texts, out_files, lines = [], [], []
     last = None
@@ -102,6 +88,7 @@ def process(files, model, device, mode, digits, timestamps, want_srt, enhance, h
         n_disp = sum(1 for sg in res.segments if sg.recheck == "disputed")
         extra = f"، {n_flag} قطعهٔ مشکوک" + (f" ({n_disp} مورد اختلاف باقی‌مانده)" if n_disp else "") if n_flag else ""
         lines.append(f"✅ {p.name} — مدت صدا {res.duration:.0f}s، زمان پردازش {res.elapsed:.0f}s{extra}")
+        lines += res.notes
     status = "\n".join(lines) + f"\n\nمجموع زمان: {time.time() - t0:.0f} ثانیه"
     state = None
     if n == 1 and last is not None:
@@ -182,112 +169,104 @@ def review_prompt(text, fl, state):
     return ai_prompt(text, fl or [], (state or {}).get("glossary", ""))
 
 
-PROFILE_CHOICES = [("سریع — یک‌بار پردازش", "fast"),
-                   ("متعادل — بازبینی قطعات مشکوک", "balanced"),
-                   ("دقیق — مدل دوم برای قطعات مشکوک (کندتر)", "accuracy")]
-MODEL_CHOICES = [(("fa-large-v1 — فارسی تنظیم‌شده" if m == "fa-large-v1" else
-                   "fa-lora — مدل آموزش‌دیدهٔ شما" if m == "fa-lora" else m), m) for m in MODELS]
-
-
 def build() -> gr.Blocks:
-<<<<<<< Updated upstream
-    with gr.Blocks(css=CSS, title="گفتار به متن فارسی", theme=_theme()) as demo:
-        gr.HTML("<div id='hero'><h1>🎙️ گفتار به متن فارسی</h1>"
-                "<p>فایل صوتی یا تصویری را رها کنید؛ متن را تحویل بگیرید.</p></div>")
+    theme = gr.themes.Soft(primary_hue="indigo", neutral_hue="slate", radius_size="lg")
+    with gr.Blocks(css=CSS, title="گفتار به متن فارسی", theme=theme) as demo:
+        gr.HTML(
+            "<div id='hero'><h1>🎙️ تبدیل گفتار به متن فارسی</h1>"
+            "<p>فایل صوتی یا تصویری را بکشید و رها کنید؛ متن را بگیرید، کلمه‌های مشکوک را بازبینی و اصلاح کنید.</p></div>"
+        )
         state = gr.State(None)
         flagged = gr.State([])
         sel = gr.State(None)
         resolved = gr.State([])
-        with gr.Row(equal_height=False):
-            # ---------------- ستون ورودی
-            with gr.Column(scale=4, min_width=320):
-                with gr.Group(elem_classes="card"):
-                    files = gr.File(label="فایل‌ها", file_count="multiple",
-                                    file_types=["audio", "video"], height=120, elem_id="files")
-                    model = gr.Dropdown(MODEL_CHOICES, value="large-v3", allow_custom_value=True, label="مدل",
-                                        info="نام مدل Hugging Face یا مسیر پوشهٔ محلی هم قابل نوشتن است")
-                    profile = gr.Dropdown(PROFILE_CHOICES, value="fast", label="دقت")
-                    go = gr.Button("شروع تبدیل", variant="primary", elem_id="go")
-                with gr.Accordion("تنظیمات بیشتر", open=False, elem_classes="card"):
-                    mode = gr.Radio(["گفتاری (همان‌طور که گفته شده)", "رسمی (نوشتاری)"],
-                                    value="گفتاری (همان‌طور که گفته شده)", label="لحن خروجی")
-                    device = gr.Radio(["auto", "cuda", "cpu"], value="auto", label="پردازنده")
-                    hotwords = gr.Textbox(label="واژه‌های ویژه", lines=2,
-                                          info="نام افراد و اصطلاحات؛ با ویرگول جدا کنید",
-                                          placeholder="دکتر رضایی، کوبرنتیز، پروتئین")
-                    digits = gr.Checkbox(True, label="ارقام فارسی (۱۲۳)")
-                    pause_punct = gr.Checkbox(True, label="ویرگول و نقطه از روی مکث")
-                    enhance = gr.Checkbox(True, label="بهبود صدا")
-=======
-    with gr.Blocks(css=CSS, title="گفتار به متن فارسی", theme=gr.themes.Soft()) as demo:
-        gr.HTML(
-            "<div id='hero'><h1>🎙️ تبدیل گفتار به متن فارسی</h1>"
-            "<p>فایل صوتی یا تصویری با هر پسوندی را بکشید و رها کنید؛ متن فارسی دقیق تحویل بگیرید.</p></div>"
-        )
-        with gr.Row():
-            with gr.Column(scale=4):
-                files = gr.File(
-                    label="فایل‌های صوتی / تصویری (mp3, wav, m4a, ogg, opus, flac, aac, wma, mp4, mkv, webm, …)",
-                    file_count="multiple", file_types=["audio", "video"], height=170,
-                )
-                with gr.Accordion("تنظیمات", open=False):
-                    model = gr.Dropdown(MODELS, value="large-v3", allow_custom_value=True,
-                                        label="مدل (بزرگ‌تر = دقیق‌تر؛ می‌توانید نام مدل Hugging Face یا مسیر محلی بنویسید)")
-                    device = gr.Radio(["auto", "cuda", "cpu"], value="auto", label="پردازنده")
-                    mode = gr.Radio(["گفتاری (همان‌طور که گفته شده)", "رسمی (نوشتاری)"],
-                                    value="گفتاری (همان‌طور که گفته شده)", label="لحن متن خروجی")
-                    profile = gr.Radio(["Accuracy", "Balanced", "Fast"], value="Accuracy",
-                                       label="پروفایل پردازش (Accuracy: بازبینی انتخابی قطعه‌های مشکوک؛ کندتر)")
-                    digits = gr.Checkbox(True, label="تبدیل ارقام به فارسی (۱۲۳)")
->>>>>>> Stashed changes
-                    timestamps = gr.Checkbox(False, label="زمان‌بندی در ابتدای هر خط")
-                    want_srt = gr.Checkbox(False, label="ساخت زیرنویس (SRT)")
-            # ---------------- ستون خروجی
-            with gr.Column(scale=7, min_width=420):
-                with gr.Tabs():
-                    with gr.Tab("📝 متن"):
-                        out = gr.Textbox(label="متن خروجی", lines=16, interactive=True, rtl=True,
+
+        with gr.Tabs():
+            # ───────────── ۱) تبدیل
+            with gr.Tab("① تبدیل گفتار به متن"):
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=4, elem_classes="card"):
+                        gr.HTML("<div class='card-title'>ورودی</div>")
+                        files = gr.File(label="فایل‌های صوتی / تصویری", file_count="multiple",
+                                        file_types=["audio", "video"], height=150)
+                        profile = gr.Radio(
+                            [("سریع", "Fast"), ("متعادل", "Balanced"), ("دقیق (کندتر)", "Accuracy")],
+                            value="Accuracy", label="کیفیت پردازش")
+                        hotwords = gr.Textbox(label="واژه‌های ویژه (اختیاری)", lines=1,
+                                              placeholder="نام افراد و اصطلاحات تخصصی، با ویرگول جدا کنید")
+                        llm = gr.Checkbox(False, label="اصلاح هوشمند قطعه‌های مشکوک با مدل زبانی محلی (Ollama، رایگان)")
+                        go = gr.Button("🚀 شروع تبدیل", variant="primary", elem_id="go")
+                        with gr.Accordion("⚙️ تنظیمات پیشرفته", open=False):
+                            model = gr.Dropdown(MODELS, value="large-v3", allow_custom_value=True,
+                                                label="مدل تشخیص گفتار (نام Hugging Face یا مسیر محلی هم قابل‌قبول است)")
+                            device = gr.Radio(["auto", "cuda", "cpu"], value="auto", label="پردازنده")
+                            mode = gr.Radio(["گفتاری (همان‌طور که گفته شده)", "رسمی (نوشتاری)"],
+                                            value="گفتاری (همان‌طور که گفته شده)", label="لحن متن خروجی")
+                            with gr.Row():
+                                digits = gr.Checkbox(True, label="ارقام فارسی (۱۲۳)")
+                                timestamps = gr.Checkbox(False, label="زمان‌بندی هر خط")
+                                want_srt = gr.Checkbox(False, label="فایل زیرنویس SRT")
+                            with gr.Row():
+                                enhance = gr.Checkbox(True, label="بهبود صدا")
+                                pause_punct = gr.Checkbox(True, label="ویرگول و نقطه از روی مکث")
+                            llm_model = gr.Textbox(label="نام مدل زبانی", placeholder="qwen2.5:7b (پیش‌فرض)", lines=1)
+                            llm_url = gr.Textbox(label="آدرس مدل زبانی", placeholder="http://localhost:11434/v1 (پیش‌فرض)", lines=1)
+                    with gr.Column(scale=5, elem_classes="card"):
+                        gr.HTML("<div class='card-title'>نتیجه</div>")
+                        out = gr.Textbox(label="متن خروجی (قابل ویرایش)", lines=16, interactive=True, rtl=True,
                                          show_copy_button=True, elem_id="out")
-                        status = gr.Textbox(label="وضعیت", lines=2, interactive=False, rtl=True)
-                        dl = gr.File(label="فایل‌های خروجی", file_count="multiple")
-                    with gr.Tab("🔍 بازبینی کلمات مشکوک"):
-                        with gr.Row():
-                            thr = gr.Slider(0.2, 0.9, value=0.5, step=0.05, scale=3,
-                                            label="حساسیت", info="بالاتر = کلمات بیشتری مشکوک شمرده می‌شود")
-                            rev_btn = gr.Button("یافتن کلمات مشکوک", scale=1)
-                        rev_note = gr.Markdown()
-                        rev_html = gr.HTML()
+                        dl = gr.File(label="دانلود فایل‌ها", file_count="multiple", height=90)
+                        status = gr.Textbox(label="وضعیت", lines=3, interactive=False, rtl=True, elem_id="status")
+
+            # ───────────── ۲) بازبینی
+            with gr.Tab("② بازبینی کلمات مشکوک"):
+                with gr.Column(elem_classes="card"):
+                    gr.HTML("<p class='hint'>بعد از تبدیل خودکار اجرا می‌شود. روی هر ردیف جدول کلیک کنید تا صدای همان قسمت پخش شود، "
+                            "سپس جایگزین را انتخاب یا بنویسید.</p>")
+                    with gr.Row():
+                        thr = gr.Slider(0.2, 0.9, value=0.5, step=0.05, scale=4,
+                                        label="حساسیت (بالاتر = کلمات بیشتری مشکوک)")
+                        rev_btn = gr.Button("🔍 یافتن کلمات مشکوک", scale=1)
+                    rev_note = gr.Markdown()
+                    rev_html = gr.HTML()
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=3, elem_classes="card"):
                         table = gr.Dataframe(
                             headers=["#", "زمان", "کلمه", "اطمینان", "نوع", "گزینه‌ها"],
                             datatype=["number", "str", "str", "str", "str", "str"],
-                            interactive=False, wrap=True, label="روی یک ردیف کلیک کنید تا صدای آن قسمت پخش شود")
+                            interactive=False, wrap=True, label="فهرست کلمات مشکوک")
+                    with gr.Column(scale=2, elem_classes="card"):
                         clip = gr.Audio(label="تکهٔ صدا", type="filepath", interactive=False, autoplay=True)
-                        cand = gr.Dropdown(label="جایگزین", choices=[], allow_custom_value=True,
-                                           info="انتخاب کنید یا بنویسید")
-                        with gr.Row():
-                            apply_btn = gr.Button("اعمال روی متن", variant="primary")
-                            ignore_btn = gr.Button("درست است")
-                            llm_btn = gr.Button("گزینه‌های Claude")
-                        with gr.Accordion("پرامپت برای ChatGPT / Claude / Gemini", open=False):
-                            ai_btn = gr.Button("ساخت پرامپت")
-                            ai_box = gr.Textbox(label="این متن را در یک چت بچسبانید", lines=8,
-                                                interactive=False, rtl=True, show_copy_button=True)
-                    with gr.Tab("✍️ اصلاح املا"):
+                        cand = gr.Dropdown(label="جایگزین (انتخاب کنید یا بنویسید)", choices=[], allow_custom_value=True)
+                        apply_btn = gr.Button("✅ اعمال روی متن", variant="primary")
+                        ignore_btn = gr.Button("درست است، نادیده بگیر")
+                        llm_btn = gr.Button("گزینه‌های بیشتر با Claude (کلید API)")
+                with gr.Accordion("📋 پرامپت آماده برای ChatGPT / Claude / Gemini (رایگان، دستی)", open=False):
+                    ai_btn = gr.Button("ساخت پرامپت")
+                    ai_box = gr.Textbox(label="این متن را در هر چتی بچسبانید", lines=8, interactive=False,
+                                        rtl=True, show_copy_button=True)
+
+            # ───────────── ۳) املا
+            with gr.Tab("③ اصلاح املا و دستور زبان"):
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=2, elem_classes="card"):
                         engine = gr.Radio(
-                            [("قواعد آفلاین (رایگان)", "rules"),
-                             ("قواعد + Claude (اینترنت و کلید API)", "claude")],
+                            [("قواعد آفلاین (رایگان، سریع)", "rules"),
+                             ("قواعد + بازبینی هوشمند Claude (اینترنت و کلید API)", "claude")],
                             value="rules", label="روش")
-                        with gr.Row():
-                            tone = gr.Radio([("حفظ لحن", "keep"), ("رسمی", "formal")],
-                                            value="keep", label="لحن (فقط Claude)")
-                            api_key = gr.Textbox(label="کلید API", type="password",
-                                                 placeholder="sk-ant-... (ذخیره نمی‌شود)")
-                        fix_btn = gr.Button("اصلاح متن", variant="primary")
-                        fixed = gr.Textbox(label="متن اصلاح‌شده", lines=10, interactive=True, rtl=True,
+                        tone = gr.Radio([("لحن فعلی حفظ شود", "keep"), ("تبدیل به رسمی", "formal")],
+                                        value="keep", label="لحن (فقط برای Claude)")
+                        api_key = gr.Textbox(label="کلید API (یا متغیر ANTHROPIC_API_KEY)", type="password",
+                                             placeholder="sk-ant-...  (ذخیره نمی‌شود)")
+                        fix_btn = gr.Button("اصلاح متن تب اول", variant="primary")
+                        fix_msg = gr.Markdown()
+                    with gr.Column(scale=3, elem_classes="card"):
+                        fixed = gr.Textbox(label="متن اصلاح‌شده", lines=12, interactive=True, rtl=True,
                                            show_copy_button=True)
                         diff = gr.HTML(label="تغییرات")
-                        fix_msg = gr.Markdown()
-        go.click(process, [files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords, pause_punct, profile],
+
+        go.click(process, [files, model, device, mode, digits, timestamps, want_srt, enhance, hotwords, pause_punct,
+                           profile, llm, llm_model, llm_url],
                  [out, dl, status, state, resolved]).then(
             review_run, [out, state, thr, resolved], [rev_html, table, flagged, rev_note])
         rev_btn.click(review_run, [out, state, thr, resolved], [rev_html, table, flagged, rev_note])

@@ -8,7 +8,8 @@ CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"
 
 DEFAULTS = {"profile": "fast", "model": "large-v3", "beam_size": 5, "recheck": False,
             "recheck_max_segments": 8, "recheck_beam_size": 10, "recheck_model": None,
-            "replace": False, "thresholds": {}}
+            "replace": False, "thresholds": {},
+            "llm": False, "llm_model": None, "llm_url": None, "llm_replace": True, "llm_max_segments": 30}
 
 
 def _scalar(v: str):

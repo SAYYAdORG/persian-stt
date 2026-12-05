@@ -13,6 +13,7 @@ from typing import Callable, Optional
 
 from asr.confidence import Thresholds, flag_segment, segment_confidence
 from asr.ensemble import Alternative, choose
+from asr.hotword_fix import fix_hotwords
 from asr.models import ensure_github_model, is_github_model
 from asr.profiles import load_profile
 from postprocess import PostProcessor
@@ -26,7 +27,22 @@ if not os.environ.get("HF_TOKEN"):
 OUTPUT_DIR = Path(__file__).parent / "outputs"
 
 # راهنمای سبک نگارش برای مدل (نشانه‌گذاری درست و خط فارسی)
-BASE_PROMPT = "متنی فارسی با نشانه‌گذاری درست، شامل ویرگول، نقطه و علامت پرسش؟"
+# prompt برای Whisper «متن قبلی» حساب می‌شود، نه دستور؛ پس یک نمونهٔ محاوره‌ای می‌دهیم تا رجیستر و املا (نمی‌بینیم، سه تا) را جهت بدهد.
+# با فایل data/prompt.txt (اگر باشد) می‌توانید آن را بدون تغییر کد عوض کنید.
+_DEFAULT_PROMPT = "سلام حمید، خسته نباشین. ببین، یه چیزی تو سایت خیلی گنگه؛ مشتری‌ها نمونه‌کارها رو نمی‌بینن و نمی‌دونن کجا بزنن."
+_PROMPT_FILE = Path(__file__).parent / "data" / "prompt.txt"
+
+
+def _load_prompt() -> str:
+    if _PROMPT_FILE.exists():
+        t = " ".join(l.strip() for l in _PROMPT_FILE.read_text(encoding="utf-8").splitlines()
+                     if l.strip() and not l.startswith("#"))
+        if t:
+            return t
+    return _DEFAULT_PROMPT
+
+
+BASE_PROMPT = _load_prompt()
 
 ProgressCb = Optional[Callable[[float, str], None]]
 
@@ -133,33 +149,12 @@ _REPOS = {
 }
 
 
-<<<<<<< Updated upstream
-LOCAL_MODELS_DIR = Path(__file__).parent / "models"
-# مدل‌های فارسی تنظیم‌شده: پوشهٔ CTranslate2 را در models/<نام> بگذارید (tools/convert_model.py)
-LOCAL_ALIASES = {"fa-large-v1": "whisper-large-fa-v1-ct2", "fa-lora": "fa-lora-ct2"}
-
-
-def available_models() -> list[str]:
-    """همهٔ مدل‌ها؛ مدل‌های محلی همیشه نشان داده می‌شوند (اگر پوشه نباشد هنگام اجرا راهنما می‌آید)."""
-    return list(_REPOS) + list(LOCAL_ALIASES)
-
-
-=======
->>>>>>> Stashed changes
 def _resolve_model(name: str) -> str:
     """دانلود مدل بدون هیچ توکنی (token=False) تا توکن منقضی روی سیستم خطای 401 ندهد."""
     if os.path.isdir(name):
         return name
-<<<<<<< Updated upstream
-    if name in LOCAL_ALIASES:
-        d = LOCAL_MODELS_DIR / LOCAL_ALIASES[name]
-        if d.is_dir():
-            return str(d)
-        raise RuntimeError(f"مدل «{name}» نصب نیست. ابتدا اجرا کنید:  python tools/convert_model.py vhdm/whisper-large-fa-v1 models/{LOCAL_ALIASES[name]}  (راهنما: models/README.md)")
-=======
     if is_github_model(name):  # مدل فارسی آماده (fa-v1) از آینهٔ GitHub
         return ensure_github_model(name)
->>>>>>> Stashed changes
     repo = _REPOS.get(name, name)
     if "/" not in repo:
         return name
@@ -216,6 +211,7 @@ class Result:
     duration: float = 0.0
     elapsed: float = 0.0
     source: str = ""   # مسیر فایل اصلی (برای پخش تکه‌های مشکوک)
+    notes: list = field(default_factory=list)   # پیام‌های وضعیت (مثلاً در دسترس نبودن مدل زبانی)
 
     def all_words(self) -> list:
         return [w for s in self.segments for w in s.words]
@@ -249,6 +245,9 @@ class Transcriber:
         condition_on_previous_text: bool = False,
         profile: str = "fast",
         raw_dir: str | Path | None = None,
+        llm: bool | None = None,
+        llm_model: str | None = None,
+        llm_url: str | None = None,
     ):
         self.cfg = load_profile(profile)
         self.profile = profile
@@ -260,9 +259,13 @@ class Transcriber:
         self.repetition_penalty = repetition_penalty
         self.condition_on_previous_text = condition_on_previous_text
         self.pp = PostProcessor(mode=mode, digits=digits)
+        self.llm = bool(self.cfg.get("llm")) if llm is None else bool(llm)   # اصلاح هوشمند با مدل زبانی محلی
+        self.llm_model = llm_model or self.cfg.get("llm_model")
+        self.llm_url = llm_url or self.cfg.get("llm_url")
 
     def transcribe(self, path: str | Path, progress: ProgressCb = None, hotwords: str = "") -> Result:
         t0 = time.time()
+        notes: list[str] = []
         if progress:
             progress(0.0, "آماده‌سازی فایل صوتی…")
         wav = to_wav(path, self.enhance)
@@ -288,6 +291,7 @@ class Transcriber:
                 repetition_penalty=self.repetition_penalty,
             )
             hotwords = load_hotwords(hotwords)
+            hotword_list = [h.strip() for h in hotwords.split("،") if h.strip()]
             if hotwords:
                 kwargs["hotwords"] = hotwords
             audio = _load_wav(wav)
@@ -305,10 +309,11 @@ class Transcriber:
                 clean = self.pp.clean_segment(s.text)
                 if not clean:
                     continue
-                if len(segs) >= 2 and segs[-1].clean == clean and segs[-2].clean == clean:
-                    continue  # حلقهٔ تکرار
                 words = [(w.word.strip(), float(w.start), float(w.end), float(w.probability))
                          for w in (s.words or []) if w.word.strip()]
+                clean, _ = fix_hotwords(clean, words, hotword_list)  # کلمهٔ کم‌اطمینانِ نزدیک به واژهٔ ویژه ← خود واژه
+                if len(segs) >= 2 and segs[-1].clean == clean and segs[-2].clean == clean:
+                    continue  # حلقهٔ تکرار
                 conf = segment_confidence(s.avg_logprob)
                 flags = flag_segment(s.avg_logprob, words, s.no_speech_prob, s.compression_ratio, 0.0, self.thresholds)
                 segs.append(Segment(s.start, s.end, self.pp.finalize(clean), clean, words, conf, flags, raw=s.text.strip()))
@@ -316,6 +321,10 @@ class Transcriber:
                 if progress:
                     progress(0.96, "بازبینی قطعه‌های مشکوک…")
                 self._recheck(segs, audio)
+            if self.llm and segs:
+                if progress:
+                    progress(0.98, "اصلاح هوشمند قطعه‌های مشکوک با مدل زبانی…")
+                notes += self._llm_fix(segs, hotwords, progress)
         finally:
             if os.path.exists(wav):
                 os.remove(wav)
@@ -327,7 +336,19 @@ class Transcriber:
                 "\n".join(s.raw for s in segs) + "\n", encoding="utf-8-sig")
         if progress:
             progress(1.0, "تمام شد")
-        return Result(text=text, segments=segs, duration=duration, elapsed=time.time() - t0, source=str(path))
+        return Result(text=text, segments=segs, duration=duration, elapsed=time.time() - t0, source=str(path), notes=notes)
+
+    def _llm_fix(self, segs: list, glossary: str, progress: ProgressCb = None) -> list[str]:
+        """قطعه‌های مشکوک را با مدل زبانی محلی (Ollama) اصلاح می‌کند؛ اگر در دسترس نبود فقط یادداشت می‌گذارد."""
+        from asr import llm_fix
+        kw = {k: v for k, v in (("base_url", self.llm_url), ("model", self.llm_model)) if v}
+        lcfg = llm_fix.LLMConfig(max_segments=int(self.cfg.get("llm_max_segments") or 30), **kw)
+        if not llm_fix.is_available(lcfg):
+            return [f"⚠️ مدل زبانی در {lcfg.base_url} در دسترس نیست؛ اصلاح هوشمند رد شد "
+                    f"(Ollama را اجرا کنید و «ollama pull {lcfg.model}» بزنید)."]
+        n, notes = llm_fix.fix_segments(segs, glossary, lcfg, replace=bool(self.cfg.get("llm_replace", True)),
+                                        finalize=self.pp.finalize, progress=progress)
+        return [f"🤖 اصلاح هوشمند ({lcfg.model}): {n} قطعه اصلاح شد."] + notes
 
     def _recheck(self, segs: list, audio) -> None:
         """فقط قطعه‌های مشکوک را با مدل/تنظیم دیگر دوباره می‌خواند (بازبینی انتخابی)."""

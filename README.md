@@ -3,11 +3,7 @@
 تبدیل فایل صوتی یا تصویری (mp3، wav، m4a، ogg، opus، flac، mp4، mkv، webm و …) به **متن فارسی** با Whisper،
 همراه با پس‌پردازش فارسی (نیم‌فاصله، ضرب‌المثل، اصطلاحات، لحن گفتاری/رسمی)، ابزار اصلاح املا و دستور زبان، و رابط وب.
 
-<<<<<<< Updated upstream
-> **نسخهٔ فعلی:** `1.3.0` — تاریخچه در [CHANGELOG.md](CHANGELOG.md)
-=======
 > **نسخهٔ فعلی:** `1.1.0` — تاریخچه در [CHANGELOG.md](CHANGELOG.md)
->>>>>>> Stashed changes
 
 ## ویژگی‌ها
 - **رونویسی:** Whisper `large-v3` با زبان ثابت فارسی (faster-whisper)؛ مدل‌های `large-v3-turbo`، `medium`، `small` هم قابل انتخاب‌اند.
@@ -31,6 +27,22 @@ python tools/build_wordlist.py متن1.txt متن2.txt --min-count 3
 ```
 بدون آن فقط اطمینان مدل سنجیده می‌شود و گزینه‌ها از ضرب‌المثل‌ها، اصطلاحات و واژه‌های ویژه می‌آیند.
 
+## اصلاح هوشمند با مدل زبانی محلی (اختیاری، رایگان)
+Ollama برنامهٔ جداست و با `pip` نصب نمی‌شود؛ یک‌بار نصب و مدل را دانلود کنید:
+
+| سیستم | نصب Ollama |
+|---|---|
+| ویندوز | `winget install Ollama.Ollama` (یا نصب‌کننده از [ollama.com/download](https://ollama.com/download)) |
+| مک | `brew install ollama` (یا نصب‌کننده از همان صفحه) |
+| لینوکس | `curl -fsSL https://ollama.com/install.sh \| sh` |
+
+سپس (ترمینال را بعد از نصب یک‌بار ببندید و باز کنید):
+```bash
+ollama pull qwen2.5:7b            # یا: python tools/setup_llm.py  (نصب را بررسی و مدل را دانلود می‌کند)
+python cli.py a.mp3 --profile accuracy --llm        # یا تیک «اصلاح هوشمند» در رابط وب
+```
+فقط قطعه‌های مشکوک فرستاده می‌شوند و پیشنهادهای بازنویسی‌گونه رد می‌شوند. سرویس دیگر: `--llm-url` و `--llm-model` (یا متغیرهای `PERSIAN_STT_LLM_URL/_MODEL/_KEY`). تأثیر آن را حتماً با `benchmark.py` روی نمونه‌های خودتان بسنجید؛ کیفیت فارسی مدل‌های کوچک متغیر است.
+
 ## سنجش دقت
 ```bash
 python benchmark.py --audio a.ogg --ref a.ref.txt --model large-v3-turbo
@@ -51,32 +63,6 @@ python -m venv venv
 venv\Scripts\activate          # لینوکس/مک: source venv/bin/activate
 pip install -r requirements.txt
 ```
-### آماده‌سازی مدل فارسی Whisper
-
-برای استفاده از مدل فارسی `vhdm/whisper-large-fa-v1` ابتدا باید آن را به فرمت CTranslate2 تبدیل کنید.
-
-**در ویندوز (CMD):**
-
-```cmd
-set HF_HUB_DISABLE_IMPLICIT_TOKEN=1
-set HF_TOKEN=
-python tools/convert_model.py vhdm/whisper-large-fa-v1 models/whisper-large-fa-v1-ct2
-```
-
-**توضیحات:**
-- دستور اول ارسال خودکار توکن ذخیره‌شده Hugging Face را غیرفعال می‌کند.
-- دستور دوم توکن Hugging Face را فقط برای همین پنجره CMD خالی می‌کند.
-- دستور سوم مدل فارسی را دانلود کرده و به فرمت CTranslate2 تبدیل می‌کند.
-
-پس از پایان موفقیت‌آمیز تبدیل، پوشه زیر ایجاد می‌شود:
-
-```text
-models/whisper-large-fa-v1-ct2/
-```
-
-اکنون می‌توانید مدل فارسی را از داخل برنامه انتخاب کنید.
-
-**نکته:** تبدیل مدل فقط یک بار لازم است. در اجراهای بعدی نیازی به تکرار آن نیست، مگر اینکه پوشه مدل حذف شود.
 
 ## اجرا
 ```bash

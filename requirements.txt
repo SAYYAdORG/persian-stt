@@ -2,17 +2,5 @@ faster-whisper>=1.1.0
 gradio>=4.44,<6
 rapidfuzz>=3.6
 imageio-ffmpeg>=0.4.9
-<<<<<<< Updated upstream
-torch
-transformers>=4.44
-datasets[audio]
-peft>=0.12
-accelerate
-evaluate
-jiwer
-ctranslate2>=4.4
-soundfile
-librosa
-=======
 pyyaml>=6
->>>>>>> Stashed changes
+# توجه: Ollama (برای اصلاح هوشمند اختیاری) برنامهٔ جداست و با pip نصب نمی‌شود؛ بعد از pip install اجرا کنید: python tools/setup_llm.py
